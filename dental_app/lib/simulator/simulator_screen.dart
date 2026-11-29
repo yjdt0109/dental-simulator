@@ -42,6 +42,7 @@ import '../ai/final_smile.dart';
 import '../capture/guided_camera.dart';
 import '../library/library_screen.dart';
 import '../library/liquify_screen.dart';
+import '../library/smile_library_screen.dart';
 import '../privacy/mouth_finder.dart';
 
 import 'package:image/image.dart' as img;
@@ -3103,7 +3104,8 @@ class _SimulatorHomeScreenState extends State<SimulatorHomeScreen> {
   // ---------------------------------------------------------------------------
   bool _libBusy = false;
 
-  Future<void> _openLibrary(PatientPhoto p) async {
+  /// [smile]: 😁 스마일 라이브러리(사진 통째로, DTS 방식) / 아니면 📐 6전치 라이브러리
+  Future<void> _openLibrary(PatientPhoto p, {bool smile = false}) async {
     final base = p.baseBytes;
     final im = await decodeImageFromList(base);
     final size = Size(im.width.toDouble(), im.height.toDouble());
@@ -3111,13 +3113,14 @@ class _SimulatorHomeScreenState extends State<SimulatorHomeScreen> {
     if (!mounted) return;
     final r = await Navigator.of(context).push<LibraryResult>(
       MaterialPageRoute(
-        builder: (_) =>
-            LibraryScreen(image: base, imageSize: size, shade: _c.shade),
+        builder: (_) => smile
+            ? SmileLibraryScreen(image: base, imageSize: size)
+            : LibraryScreen(image: base, imageSize: size, shade: _c.shade),
       ),
     );
     if (r == null || !mounted) return;
     var out = r.image;
-    var engine = '라이브러리 · ${r.form}';
+    var engine = smile ? r.form : '라이브러리 · ${r.form}';
     if (r.aiBlend) {
       setState(() => _libBusy = true);
       try {
@@ -3131,12 +3134,14 @@ class _SimulatorHomeScreenState extends State<SimulatorHomeScreen> {
     }
     if (!mounted) return;
     setState(() {
-      p.remember('6전치 라이브러리');
+      p.remember(smile ? '스마일 라이브러리' : '6전치 라이브러리');
       p.addResult(out, _settingsKey(), engine: engine);
       p.editing = false;
       _smileView = false;
     });
-    _toast('📐 6전치 라이브러리 결과를 ${_label(p, p.results.length)}(으)로 추가했습니다');
+    _toast(
+      '${smile ? '😁 스마일' : '📐 6전치'} 라이브러리 결과를 ${_label(p, p.results.length)}(으)로 추가했습니다',
+    );
   }
 
   /// 라이브러리 합성 → AI 로 조명·질감만 → **라이브러리 치아 윤곽(마스크) 안에서만** AI 결과를 씀

@@ -1,0 +1,251 @@
+import 'dart:convert';
+import 'dart:io';
+import 'dart:math' as math;
+import 'dart:typed_data';
+import 'dart:ui' as ui;
+
+import 'package:flutter/services.dart';
+import 'package:path_provider/path_provider.dart';
+
+// -----------------------------------------------------------------------------
+// 😁 스마일 라이브러리 (DTS PRO 'Instant Smiles' 방식, 2026.11.27-m)
+//   라이브러리 = 잘 된 스마일(윗니 + 잇몸, 아래는 어두운 입 안) 사진 한 장 통째로.
+//   사진마다 기준점 2개(양쪽 견치 끝) → 환자 사진에 찍은 두 점에 맞춰 크기·기울기 자동.
+//   기본 10장은 AI(fal 나노바나나)로 만든 사진 (환자 사진 아님). 실제 케이스 사진도 추가 가능.
+// -----------------------------------------------------------------------------
+
+class SmileLib {
+  const SmileLib({
+    required this.id,
+    required this.name,
+    required this.a,
+    required this.b,
+    this.asset,
+    this.file,
+  });
+  final String id, name;
+
+  /// 기준점 (0~1): 화면 왼쪽 견치 끝 [a], 오른쪽 견치 끝 [b]
+  final Offset a, b;
+  final String? asset; // 앱에 들어 있는 사진
+  final String? file; // 내가 추가한 사진 (태블릿 안)
+
+  bool get custom => file != null;
+
+  Future<Uint8List> bytes() async {
+    if (file != null) return File(file!).readAsBytes();
+    final d = await rootBundle.load(asset!);
+    return d.buffer.asUint8List();
+  }
+}
+
+const _dir = 'assets/smile_library';
+
+/// 기본 라이브러리 (AI 로 만든 이상적인 스마일, 견치 끝 위치는 사진마다 확인해 넣음)
+const kSmileLibs = [
+  SmileLib(
+    id: '01',
+    name: '사각형 · A1',
+    asset: '$_dir/01_square_A1.jpg',
+    a: Offset(0.21, 0.59),
+    b: Offset(0.80, 0.59),
+  ),
+  SmileLib(
+    id: '02',
+    name: '사각형 · 밝은 BL1',
+    asset: '$_dir/02_square_BL1.jpg',
+    a: Offset(0.20, 0.54),
+    b: Offset(0.80, 0.54),
+  ),
+  SmileLib(
+    id: '03',
+    name: '긴 직사각형',
+    asset: '$_dir/03_rect_long.jpg',
+    a: Offset(0.21, 0.56),
+    b: Offset(0.79, 0.56),
+  ),
+  SmileLib(
+    id: '04',
+    name: '난원형 · A1',
+    asset: '$_dir/04_oval_A1.jpg',
+    a: Offset(0.15, 0.62),
+    b: Offset(0.85, 0.62),
+  ),
+  SmileLib(
+    id: '05',
+    name: '난원형 · B1',
+    asset: '$_dir/05_oval_B1.jpg',
+    a: Offset(0.16, 0.58),
+    b: Offset(0.84, 0.58),
+  ),
+  SmileLib(
+    id: '06',
+    name: '삼각형',
+    asset: '$_dir/06_triangle.jpg',
+    a: Offset(0.21, 0.54),
+    b: Offset(0.79, 0.54),
+  ),
+  SmileLib(
+    id: '07',
+    name: '삼각형 · 젊은',
+    asset: '$_dir/07_triangle_young.jpg',
+    a: Offset(0.20, 0.50),
+    b: Offset(0.81, 0.50),
+  ),
+  SmileLib(
+    id: '08',
+    name: '사각-난원 · A2',
+    asset: '$_dir/08_squareoval_A2.jpg',
+    a: Offset(0.19, 0.55),
+    b: Offset(0.82, 0.55),
+  ),
+  SmileLib(
+    id: '09',
+    name: '젊은 여성형',
+    asset: '$_dir/09_youthful.jpg',
+    a: Offset(0.21, 0.54),
+    b: Offset(0.79, 0.54),
+  ),
+  SmileLib(
+    id: '10',
+    name: '볼드 · BL1',
+    asset: '$_dir/10_bold_BL1.jpg',
+    a: Offset(0.17, 0.53),
+    b: Offset(0.84, 0.53),
+  ),
+];
+
+/// 라이브러리 사진(픽셀) → 환자 사진(픽셀) 변환: 기준점 a→p, b→q (확대·회전·이동) + 길이(세로) 배율
+/// [length] 는 두 기준점을 잇는 선에 수직 방향으로만 늘임 (선 위는 잇몸 쪽, 아래는 절단 쪽)
+Float64List smileMatrix({
+  required Offset a,
+  required Offset b,
+  required Offset p,
+  required Offset q,
+  double length = 1,
+}) {
+  final v = b - a, w = q - p;
+  final s = w.distance / math.max(1e-6, v.distance);
+  final ang = math.atan2(w.dy, w.dx) - math.atan2(v.dy, v.dx);
+  // 라이브러리 좌표를 a 기준·기준선 방향으로 맞춘 뒤 세로만 length 배
+  final base = math.atan2(v.dy, v.dx);
+  final m = Matrix4Lite.identity()
+    ..translate(p.dx, p.dy)
+    ..rotate(ang + base)
+    ..scale(s, s * length)
+    ..rotate(-base)
+    ..translate(-a.dx, -a.dy);
+  return m.storage;
+}
+
+/// 작은 4x4 행렬 (2D 변환만, vector_math 없이)
+class Matrix4Lite {
+  Matrix4Lite.identity() : storage = Float64List(16) {
+    storage[0] = storage[5] = storage[10] = storage[15] = 1;
+  }
+  final Float64List storage;
+
+  void _mul(List<double> o) {
+    // this = this × o (열 우선)
+    final r = Float64List(16);
+    for (var c = 0; c < 4; c++) {
+      for (var rr = 0; rr < 4; rr++) {
+        var sum = 0.0;
+        for (var k = 0; k < 4; k++) {
+          sum += storage[k * 4 + rr] * o[c * 4 + k];
+        }
+        r[c * 4 + rr] = sum;
+      }
+    }
+    storage.setAll(0, r);
+  }
+
+  void translate(double x, double y) =>
+      _mul([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, x, y, 0, 1]);
+  void scale(double x, double y) =>
+      _mul([x, 0, 0, 0, 0, y, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
+  void rotate(double t) {
+    final c = math.cos(t), s = math.sin(t);
+    _mul([c, s, 0, 0, -s, c, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
+  }
+
+  Offset apply(Offset o) => Offset(
+    storage[0] * o.dx + storage[4] * o.dy + storage[12],
+    storage[1] * o.dx + storage[5] * o.dy + storage[13],
+  );
+}
+
+/// 📁 내가 추가한 스마일 라이브러리 ([앱 문서]/smile_library/<id>.jpg + .json)
+class SmileLibStore {
+  static Directory? debugDir;
+
+  static Future<Directory> _root() async {
+    final base = debugDir ?? await getApplicationDocumentsDirectory();
+    final d = Directory('${base.path}/smile_library');
+    if (!d.existsSync()) d.createSync(recursive: true);
+    return d;
+  }
+
+  static Future<List<SmileLib>> list() async {
+    try {
+      final r = await _root();
+      final out = <SmileLib>[];
+      for (final f in r.listSync().whereType<File>()) {
+        if (!f.path.endsWith('.json')) continue;
+        final j = jsonDecode(await f.readAsString()) as Map<String, dynamic>;
+        final img = f.path.replaceFirst(RegExp(r'\.json$'), '.jpg');
+        if (!File(img).existsSync()) continue;
+        out.add(
+          SmileLib(
+            id: j['id'] as String,
+            name: j['name'] as String,
+            a: Offset((j['ax'] as num).toDouble(), (j['ay'] as num).toDouble()),
+            b: Offset((j['bx'] as num).toDouble(), (j['by'] as num).toDouble()),
+            file: img,
+          ),
+        );
+      }
+      out.sort((x, y) => x.id.compareTo(y.id));
+      return out;
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  static Future<SmileLib> add(
+    String name,
+    Uint8List jpg,
+    Offset a,
+    Offset b,
+  ) async {
+    final r = await _root();
+    final id = 'c${DateTime.now().millisecondsSinceEpoch}';
+    await File('${r.path}/$id.jpg').writeAsBytes(jpg, flush: true);
+    await File('${r.path}/$id.json').writeAsString(
+      jsonEncode({
+        'id': id,
+        'name': name,
+        'ax': a.dx,
+        'ay': a.dy,
+        'bx': b.dx,
+        'by': b.dy,
+      }),
+    );
+    return SmileLib(id: id, name: name, a: a, b: b, file: '${r.path}/$id.jpg');
+  }
+
+  static Future<void> delete(SmileLib s) async {
+    final f = s.file;
+    if (f == null) return;
+    for (final p in [f, f.replaceFirst(RegExp(r'\.jpg$'), '.json')]) {
+      final x = File(p);
+      if (x.existsSync()) x.deleteSync();
+    }
+  }
+}
+
+/// 디코드된 사진 캐시용
+Future<ui.Image> decodeUi(Uint8List b) async {
+  final c = await ui.instantiateImageCodec(b);
+  return (await c.getNextFrame()).image;
+}

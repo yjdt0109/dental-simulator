@@ -74,6 +74,10 @@ flutter:
   # the material Icons class.
   uses-material-design: true
 
+  # 😁 스마일 라이브러리 (AI 로 만든 이상적인 스마일 사진 · 환자 사진 아님)
+  assets:
+    - assets/smile_library/
+
   # To add assets to your application, add an assets section, like this:
   # assets:
   #   - images/a_dot_burr.jpeg

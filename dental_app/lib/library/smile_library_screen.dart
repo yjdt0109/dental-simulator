@@ -1,0 +1,845 @@
+import 'dart:async';
+import 'dart:math' as math;
+import 'dart:typed_data';
+import 'dart:ui' as ui;
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
+import 'package:image/image.dart' as img;
+import 'package:image_picker/image_picker.dart';
+
+import '../app_theme.dart';
+import '../privacy/mouth_finder.dart';
+import 'library_screen.dart' show LibraryResult, debugLibraryLips;
+import 'smile_library.dart';
+
+// -----------------------------------------------------------------------------
+// 😁 스마일 라이브러리로 만들기 (DTS PRO Instant Smiles 방식)
+//   ① 라이브러리 사진 고르기  ② 초록·파란 점을 환자의 양쪽 견치 끝에 끌어 놓기 → 자동으로 크기·기울기
+//   ③ 길이·투명도 막대, 두 손가락 확대  ④ 입술 안쪽만 보이게  ⑤ [완성] (+ 선택: AI 로 조명만)
+// -----------------------------------------------------------------------------
+
+/// 테스트용: 추가할 사진 (null 이면 갤러리)
+Uint8List? debugSmileImport;
+
+class SmileLibraryScreen extends StatefulWidget {
+  const SmileLibraryScreen({
+    super.key,
+    required this.image,
+    required this.imageSize,
+  });
+  final Uint8List image;
+  final Size imageSize;
+  @override
+  State<SmileLibraryScreen> createState() => _SmileLibraryScreenState();
+}
+
+class _SmileLibraryScreenState extends State<SmileLibraryScreen> {
+  ui.Image? _img;
+  List<Offset>? _lips;
+  bool _clip = true, _ai = true, _busy = false;
+  double _opacity = 1, _length = 1;
+  List<SmileLib> _libs = kSmileLibs;
+  SmileLib _lib = kSmileLibs.first;
+  final Map<String, ui.Image> _libImg = {};
+  late Offset _p, _q; // 환자 사진 위 기준점 (픽셀): 화면 왼쪽·오른쪽 견치 끝
+  // 보기
+  double _z = 1;
+  Offset _pan = Offset.zero;
+  Size _vw = Size.zero;
+  bool _autoZoomed = false;
+
+  @override
+  void initState() {
+    super.initState();
+    final s = widget.imageSize;
+    _p = Offset(s.width * 0.42, s.height * 0.55);
+    _q = Offset(s.width * 0.58, s.height * 0.55);
+    decodeImageFromList(widget.image).then((v) {
+      if (mounted) setState(() => _img = v);
+    });
+    _loadLib(_lib);
+    _findLips();
+    SmileLibStore.list().then((c) {
+      if (mounted && c.isNotEmpty)
+        setState(() => _libs = [...kSmileLibs, ...c]);
+    });
+  }
+
+  @override
+  void dispose() {
+    _img?.dispose();
+    for (final i in _libImg.values) {
+      i.dispose();
+    }
+    super.dispose();
+  }
+
+  Future<void> _loadLib(SmileLib l) async {
+    if (_libImg.containsKey(l.id)) return;
+    final im = await decodeUi(await l.bytes());
+    if (mounted) setState(() => _libImg[l.id] = im);
+  }
+
+  Future<void> _findLips() async {
+    final poly = debugLibraryLips != null
+        ? debugLibraryLips!()
+        : await MouthFinder.lips(widget.image);
+    if (!mounted) return;
+    if (poly == null || poly.length < 3) {
+      setState(() => _clip = false);
+      return;
+    }
+    var minX = 1.0, maxX = 0.0, minY = 1.0, maxY = 0.0;
+    for (final p in poly) {
+      minX = math.min(minX, p.dx);
+      maxX = math.max(maxX, p.dx);
+      minY = math.min(minY, p.dy);
+      maxY = math.max(maxY, p.dy);
+    }
+    final s = widget.imageSize;
+    final w = maxX - minX, h = maxY - minY;
+    setState(() {
+      _lips = poly;
+      // 견치 끝 첫 자리: 입 폭의 20%·80%, 입 높이의 55%
+      _p = Offset((minX + w * 0.2) * s.width, (minY + h * 0.55) * s.height);
+      _q = Offset((minX + w * 0.8) * s.width, (minY + h * 0.55) * s.height);
+    });
+    _zoomToMouth(Rect.fromLTRB(minX, minY, maxX, maxY));
+  }
+
+  // ---- 보기 ----
+  double get _k {
+    final s = widget.imageSize;
+    if (_vw.isEmpty) return 1;
+    return math.min(_vw.width / s.width, _vw.height / s.height);
+  }
+
+  Offset get _o0 {
+    final s = widget.imageSize;
+    return Offset(
+      (_vw.width - s.width * _k) / 2,
+      (_vw.height - s.height * _k) / 2,
+    );
+  }
+
+  Offset _toImage(Offset sc) => ((sc - _pan) / _z - _o0) / _k;
+  Offset _toScreen(Offset ip) => _pan + (_o0 + ip * _k) * _z;
+
+  void _zoomToMouth(Rect b) {
+    if (_vw.isEmpty || _autoZoomed) return;
+    _autoZoomed = true;
+    final s = widget.imageSize;
+    final z = (0.7 * _vw.width / math.max(1, b.width * s.width * _k)).clamp(
+      1.0,
+      6.0,
+    );
+    final mc = Offset(b.center.dx * s.width, b.center.dy * s.height);
+    setState(() {
+      _z = z;
+      _pan = Offset(_vw.width / 2, _vw.height / 2) - (_o0 + mc * _k) * _z;
+    });
+  }
+
+  void _zoomAt(Offset f, double z) {
+    final ip = _toImage(f);
+    _z = z.clamp(1.0, 10.0);
+    _pan = f - (_o0 + ip * _k) * _z;
+  }
+
+  Path? _clipPath() {
+    final l = _lips;
+    if (!_clip || l == null) return null;
+    final s = widget.imageSize;
+    return Path()..addPolygon([
+      for (final p in l) Offset(p.dx * s.width, p.dy * s.height),
+    ], true);
+  }
+
+  Float64List? _matrix() {
+    final li = _libImg[_lib.id];
+    if (li == null) return null;
+    final w = li.width.toDouble(), h = li.height.toDouble();
+    return smileMatrix(
+      a: Offset(_lib.a.dx * w, _lib.a.dy * h),
+      b: Offset(_lib.b.dx * w, _lib.b.dy * h),
+      p: _p,
+      q: _q,
+      length: _length,
+    );
+  }
+
+  void _paintLib(Canvas c, {double opacity = 1, bool onBlack = false}) {
+    final li = _libImg[_lib.id], m = _matrix();
+    if (li == null || m == null) return;
+    c.save();
+    final clip = _clipPath();
+    if (clip != null) c.clipPath(clip);
+    c.transform(m);
+    c.drawImage(
+      li,
+      Offset.zero,
+      Paint()
+        ..filterQuality = FilterQuality.high
+        ..color = Color.fromRGBO(0, 0, 0, onBlack ? 1 : opacity),
+    );
+    c.restore();
+  }
+
+  Future<Uint8List> _render(bool mask) async {
+    final im = _img!;
+    final rec = ui.PictureRecorder();
+    final c = Canvas(rec);
+    if (mask) {
+      c.drawRect(
+        Rect.fromLTWH(0, 0, im.width.toDouble(), im.height.toDouble()),
+        Paint()..color = Colors.black,
+      );
+      _paintLib(c, onBlack: true);
+    } else {
+      c.drawImage(im, Offset.zero, Paint());
+      _paintLib(c);
+    }
+    final out = await rec.endRecording().toImage(im.width, im.height);
+    final bd = await out.toByteData(format: ui.ImageByteFormat.rawRgba);
+    out.dispose();
+    return compute((a) {
+      final m = img.Image.fromBytes(
+        width: a.$1,
+        height: a.$2,
+        bytes: a.$3.buffer,
+        numChannels: 4,
+      );
+      if (!a.$4) return img.encodeJpg(m, quality: 93);
+      // 마스크: 라이브러리의 치아·잇몸(어둡지 않은 곳)만 흰색 → AI 가 어두운 입 안으로 치아를 늘리지 못하게
+      final g = img.Image(width: a.$1, height: a.$2, numChannels: 1);
+      for (final p in m) {
+        final l = 0.3 * p.r + 0.59 * p.g + 0.11 * p.b;
+        if (l > 45) g.setPixelR(p.x, p.y, 255);
+      }
+      return img.encodePng(g);
+    }, (im.width, im.height, bd!, mask));
+  }
+
+  Future<void> _done() async {
+    if (_img == null || _libImg[_lib.id] == null || _busy) return;
+    setState(() => _busy = true);
+    try {
+      final jpg = await _render(false);
+      final mask = await _render(true);
+      if (!mounted) return;
+      Navigator.pop<LibraryResult>(context, (
+        image: jpg,
+        mask: mask,
+        aiBlend: _ai,
+        lips: _clip ? _lips : null,
+        form: '스마일 ${_lib.name}',
+      ));
+    } catch (e) {
+      if (mounted) {
+        setState(() => _busy = false);
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text('합성하지 못했습니다 ($e)')));
+      }
+    }
+  }
+
+  // ---- 내 스마일 사진 추가 ----
+  Future<void> _addCustom() async {
+    Uint8List? b = debugSmileImport;
+    if (b == null) {
+      final x = await ImagePicker().pickImage(
+        source: ImageSource.gallery,
+        maxWidth: 1800,
+        maxHeight: 1800,
+        imageQuality: 92,
+      );
+      if (x == null) return;
+      b = await x.readAsBytes();
+    }
+    if (!mounted) return;
+    final r = await Navigator.of(context)
+        .push<({Offset a, Offset b, String name})>(
+          MaterialPageRoute(builder: (_) => _AnchorPicker(image: b!)),
+        );
+    if (r == null || !mounted) return;
+    final jpg = await compute((x) {
+      final im = img.decodeImage(x);
+      return im == null
+          ? x
+          : img.encodeJpg(img.bakeOrientation(im), quality: 92);
+    }, b);
+    final lib = await SmileLibStore.add(r.name, jpg, r.a, r.b);
+    if (!mounted) return;
+    setState(() {
+      _libs = [..._libs, lib];
+      _lib = lib;
+    });
+    await _loadLib(lib);
+  }
+
+  Future<void> _delete(SmileLib l) async {
+    if (!l.custom) return;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('\'${l.name}\' 지울까요?'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('취소'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('지우기'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    await SmileLibStore.delete(l);
+    if (!mounted) return;
+    setState(() {
+      _libs = _libs.where((x) => x.id != l.id).toList();
+      if (_lib.id == l.id) _lib = kSmileLibs.first;
+    });
+  }
+
+  // ---- 끌기 ----
+  int _drag = 0; // 0 전체, 1 초록, 2 파랑, 3 확대
+  Offset? _last;
+  double _startZ = 1;
+  Offset _startImg = Offset.zero;
+
+  void _start(ScaleStartDetails d) {
+    _last = d.localFocalPoint;
+    if (d.pointerCount > 1) {
+      _drag = 3;
+      _startZ = _z;
+      _startImg = _toImage(d.localFocalPoint);
+      return;
+    }
+    final dp = (_toScreen(_p) - d.localFocalPoint).distance;
+    final dq = (_toScreen(_q) - d.localFocalPoint).distance;
+    _drag = math.min(dp, dq) < 36 ? (dp <= dq ? 1 : 2) : 0;
+  }
+
+  void _update(ScaleUpdateDetails d) {
+    if (d.pointerCount > 1 || _drag == 3) {
+      if (_drag != 3) {
+        _drag = 3;
+        _startZ = _z;
+        _startImg = _toImage(d.localFocalPoint);
+      }
+      setState(() {
+        _z = (_startZ * d.scale).clamp(1.0, 10.0);
+        _pan = d.localFocalPoint - (_o0 + _startImg * _k) * _z;
+      });
+      return;
+    }
+    final dl = (d.localFocalPoint - (_last ?? d.localFocalPoint)) / (_k * _z);
+    _last = d.localFocalPoint;
+    setState(() {
+      if (_drag != 2) _p += dl;
+      if (_drag != 1) _q += dl;
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final s = widget.imageSize;
+    final wide = MediaQuery.sizeOf(context).width >= 700;
+    final viewer = LayoutBuilder(
+      builder: (ctx, box) {
+        final vs = Size(box.maxWidth, box.maxHeight);
+        if (vs != _vw) {
+          _vw = vs;
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            final l = _lips;
+            if (!mounted || l == null) return;
+            var minX = 1.0, maxX = 0.0, minY = 1.0, maxY = 0.0;
+            for (final p in l) {
+              minX = math.min(minX, p.dx);
+              maxX = math.max(maxX, p.dx);
+              minY = math.min(minY, p.dy);
+              maxY = math.max(maxY, p.dy);
+            }
+            _zoomToMouth(Rect.fromLTRB(minX, minY, maxX, maxY));
+          });
+        }
+        final k = _k, o0 = _o0;
+        return ClipRect(
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onScaleStart: _start,
+            onScaleUpdate: _update,
+            onScaleEnd: (_) => _drag = 0,
+            child: Stack(
+              children: [
+                Positioned(
+                  left: 0,
+                  top: 0,
+                  child: Transform(
+                    transform: Matrix4.identity()
+                      ..translateByDouble(_pan.dx, _pan.dy, 0, 1)
+                      ..scaleByDouble(_z, _z, 1, 1)
+                      ..translateByDouble(o0.dx, o0.dy, 0, 1),
+                    child: SizedBox(
+                      width: s.width * k,
+                      height: s.height * k,
+                      child: Stack(
+                        fit: StackFit.expand,
+                        children: [
+                          Image.memory(
+                            widget.image,
+                            fit: BoxFit.fill,
+                            gaplessPlayback: true,
+                          ),
+                          CustomPaint(
+                            painter: _Overlay(
+                              (c) => _paintLib(c, opacity: _opacity),
+                              k,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+                for (final (pt, col) in [
+                  (_p, const Color(0xFF16C784)),
+                  (_q, const Color(0xFF1E6BFF)),
+                ])
+                  Positioned(
+                    left: _toScreen(pt).dx - 11,
+                    top: _toScreen(pt).dy - 11,
+                    child: IgnorePointer(
+                      child: Container(
+                        width: 22,
+                        height: 22,
+                        decoration: BoxDecoration(
+                          color: col,
+                          shape: BoxShape.circle,
+                          border: Border.all(color: Colors.white, width: 2.5),
+                          boxShadow: const [
+                            BoxShadow(blurRadius: 3, color: Colors.black54),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                Positioned(
+                  right: 8,
+                  top: 8,
+                  child: Column(
+                    children: [
+                      _zbtn(
+                        Icons.add,
+                        '확대',
+                        () => setState(
+                          () => _zoomAt(
+                            Offset(_vw.width / 2, _vw.height / 2),
+                            _z * 1.4,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      _zbtn(
+                        Icons.remove,
+                        '축소',
+                        () => setState(
+                          () => _zoomAt(
+                            Offset(_vw.width / 2, _vw.height / 2),
+                            _z / 1.4,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      _zbtn(
+                        Icons.fit_screen_rounded,
+                        '사진 전체',
+                        () => setState(() {
+                          _z = 1;
+                          _pan = Offset.zero;
+                        }),
+                      ),
+                    ],
+                  ),
+                ),
+                Positioned(
+                  left: 8,
+                  bottom: 8,
+                  right: 60,
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 4,
+                    ),
+                    decoration: BoxDecoration(
+                      color: Colors.black54,
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: Text(
+                      '🟢🔵 점을 양쪽 견치 끝에 끌어 놓기 · 점 밖을 끌면 전체 이동 · 두 손가락: 확대 ${(_z * 100).round()}%',
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 11.5,
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('😁 스마일 라이브러리'),
+        actions: [
+          Padding(
+            padding: const EdgeInsets.only(right: 8),
+            child: FilledButton.icon(
+              style: FilledButton.styleFrom(minimumSize: const Size(0, 40)),
+              onPressed: _img == null || _busy ? null : _done,
+              icon: _busy
+                  ? const SizedBox(
+                      width: 16,
+                      height: 16,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        color: Colors.white,
+                      ),
+                    )
+                  : const Icon(Icons.check_rounded),
+              label: const Text('완성'),
+            ),
+          ),
+        ],
+      ),
+      body: SafeArea(
+        child: wide
+            ? Row(
+                children: [
+                  Expanded(
+                    child: ColoredBox(color: Colors.black, child: viewer),
+                  ),
+                  SizedBox(width: 360, child: _panel()),
+                ],
+              )
+            : Column(
+                children: [
+                  Expanded(
+                    child: ColoredBox(color: Colors.black, child: viewer),
+                  ),
+                  SizedBox(height: 330, child: _panel()),
+                ],
+              ),
+      ),
+    );
+  }
+
+  Widget _zbtn(IconData i, String tip, VoidCallback on) => Material(
+    color: Colors.white,
+    shape: const CircleBorder(),
+    elevation: 2,
+    child: IconButton(tooltip: tip, onPressed: on, icon: Icon(i)),
+  );
+
+  Widget _panel() => ListView(
+    padding: const EdgeInsets.fromLTRB(14, 8, 14, 16),
+    children: [
+      const Text('스마일 고르기', style: TextStyle(fontWeight: FontWeight.w800)),
+      const SizedBox(height: 6),
+      Wrap(
+        spacing: 8,
+        runSpacing: 8,
+        children: [
+          for (final l in _libs)
+            InkWell(
+              key: ValueKey('smile_${l.id}'),
+              onTap: () {
+                setState(() => _lib = l);
+                _loadLib(l);
+              },
+              onLongPress: l.custom ? () => _delete(l) : null,
+              borderRadius: BorderRadius.circular(10),
+              child: Container(
+                width: 100,
+                padding: const EdgeInsets.all(3),
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(
+                    color: _lib.id == l.id ? AppColors.blue : AppColors.gray200,
+                    width: _lib.id == l.id ? 2 : 1,
+                  ),
+                ),
+                child: Column(
+                  children: [
+                    SizedBox(
+                      height: 54,
+                      width: 94,
+                      child: ClipRRect(
+                        borderRadius: BorderRadius.circular(6),
+                        child: l.asset != null
+                            ? Image.asset(l.asset!, fit: BoxFit.cover)
+                            : FutureBuilder<Uint8List>(
+                                future: l.bytes(),
+                                builder: (_, s) => s.hasData
+                                    ? Image.memory(s.data!, fit: BoxFit.cover)
+                                    : const SizedBox(),
+                              ),
+                      ),
+                    ),
+                    const SizedBox(height: 3),
+                    Text(
+                      '${l.custom ? '📁 ' : ''}${l.name}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: _lib.id == l.id
+                            ? FontWeight.w800
+                            : FontWeight.w500,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          InkWell(
+            onTap: _addCustom,
+            borderRadius: BorderRadius.circular(10),
+            child: Container(
+              width: 100,
+              height: 80,
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: AppColors.gray200),
+              ),
+              child: const Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Icon(
+                    Icons.add_photo_alternate_rounded,
+                    color: AppColors.blue,
+                  ),
+                  Text('＋ 케이스 사진', style: TextStyle(fontSize: 11.5)),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+      const SizedBox(height: 6),
+      const Text(
+        '기본 10장은 AI 로 만든 사진이에요 · 실제 완성 케이스 사진은 [＋ 케이스 사진] (길게 누르면 지우기)',
+        style: TextStyle(fontSize: 11.5, color: AppColors.gray500),
+      ),
+      _slider(
+        '길이',
+        _length,
+        0.7,
+        1.4,
+        (v) => setState(() => _length = v),
+        '${(_length * 100).round()}%',
+      ),
+      _slider(
+        '투명도',
+        _opacity,
+        0.2,
+        1,
+        (v) => setState(() => _opacity = v),
+        '${(_opacity * 100).round()}%',
+      ),
+      SwitchListTile(
+        contentPadding: EdgeInsets.zero,
+        value: _clip && _lips != null,
+        onChanged: _lips == null ? null : (v) => setState(() => _clip = v),
+        title: const Text('입술 안쪽에만 보이게'),
+        subtitle: Text(
+          _lips == null ? '입술을 자동으로 찾지 못했어요' : '입술 밖으로 나간 부분은 가려요',
+        ),
+      ),
+      SwitchListTile(
+        contentPadding: EdgeInsets.zero,
+        value: _ai,
+        onChanged: (v) => setState(() => _ai = v),
+        title: const Text('완성 후 AI 로 자연스럽게'),
+        subtitle: const Text('조명·색만 환자 사진에 맞춰요. 치아 길이·모양은 라이브러리 그대로'),
+      ),
+    ],
+  );
+
+  Widget _slider(
+    String label,
+    double v,
+    double min,
+    double max,
+    ValueChanged<double> on,
+    String shown,
+  ) => Row(
+    children: [
+      SizedBox(
+        width: 64,
+        child: Text(label, style: const TextStyle(fontSize: 13)),
+      ),
+      Expanded(
+        child: Slider(
+          value: v.clamp(min, max),
+          min: min,
+          max: max,
+          onChanged: on,
+        ),
+      ),
+      SizedBox(
+        width: 46,
+        child: Text(shown, style: const TextStyle(fontSize: 12)),
+      ),
+    ],
+  );
+}
+
+class _Overlay extends CustomPainter {
+  const _Overlay(this.draw, this.k);
+  final void Function(Canvas) draw;
+  final double k;
+  @override
+  void paint(Canvas c, Size s) {
+    c.save();
+    c.scale(k);
+    draw(c);
+    c.restore();
+  }
+
+  @override
+  bool shouldRepaint(_Overlay o) => true;
+}
+
+/// 케이스 사진에 기준점 2개(양쪽 견치 끝) 찍기 + 이름
+class _AnchorPicker extends StatefulWidget {
+  const _AnchorPicker({required this.image});
+  final Uint8List image;
+  @override
+  State<_AnchorPicker> createState() => _AnchorPickerState();
+}
+
+class _AnchorPickerState extends State<_AnchorPicker> {
+  final List<Offset> _pts = []; // 0~1
+  final _name = TextEditingController(text: '케이스 스마일');
+
+  @override
+  void dispose() {
+    _name.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(
+      title: const Text('기준점 찍기'),
+      actions: [
+        Padding(
+          padding: const EdgeInsets.only(right: 8),
+          child: FilledButton(
+            style: FilledButton.styleFrom(minimumSize: const Size(0, 40)),
+            onPressed: _pts.length < 2
+                ? null
+                : () {
+                    final a = _pts[0].dx <= _pts[1].dx ? _pts[0] : _pts[1];
+                    final b = identical(a, _pts[0]) ? _pts[1] : _pts[0];
+                    Navigator.pop(context, (
+                      a: a,
+                      b: b,
+                      name: _name.text.trim().isEmpty
+                          ? '케이스 스마일'
+                          : _name.text.trim(),
+                    ));
+                  },
+            child: const Text('저장'),
+          ),
+        ),
+      ],
+    ),
+    body: Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.all(12),
+          child: Column(
+            children: [
+              Text(
+                _pts.length < 2
+                    ? '사진에서 양쪽 견치 끝(뾰족한 끝)을 차례로 눌러 주세요 (${_pts.length}/2)'
+                    : '좋아요! 이름을 정하고 [저장]',
+                style: const TextStyle(fontWeight: FontWeight.w700),
+              ),
+              TextField(
+                controller: _name,
+                decoration: const InputDecoration(
+                  labelText: '이름 (예: 라미네이트 A형)',
+                ),
+              ),
+            ],
+          ),
+        ),
+        Expanded(
+          child: LayoutBuilder(
+            builder: (ctx, box) => Center(
+              child: FutureBuilder<ui.Image>(
+                future: decodeUi(widget.image),
+                builder: (_, s) {
+                  if (!s.hasData) return const CircularProgressIndicator();
+                  final im = s.data!;
+                  final k = math.min(
+                    box.maxWidth / im.width,
+                    box.maxHeight / im.height,
+                  );
+                  final w = im.width * k, h = im.height * k;
+                  return GestureDetector(
+                    onTapUp: (d) => setState(() {
+                      if (_pts.length >= 2) _pts.clear();
+                      _pts.add(
+                        Offset(d.localPosition.dx / w, d.localPosition.dy / h),
+                      );
+                    }),
+                    child: SizedBox(
+                      width: w,
+                      height: h,
+                      child: Stack(
+                        children: [
+                          Positioned.fill(
+                            child: Image.memory(widget.image, fit: BoxFit.fill),
+                          ),
+                          for (var i = 0; i < _pts.length; i++)
+                            Positioned(
+                              left: _pts[i].dx * w - 10,
+                              top: _pts[i].dy * h - 10,
+                              child: Container(
+                                width: 20,
+                                height: 20,
+                                decoration: BoxDecoration(
+                                  shape: BoxShape.circle,
+                                  color: i == 0
+                                      ? const Color(0xFF16C784)
+                                      : const Color(0xFF1E6BFF),
+                                  border: Border.all(
+                                    color: Colors.white,
+                                    width: 2,
+                                  ),
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                  );
+                },
+              ),
+            ),
+          ),
+        ),
+      ],
+    ),
+  );
+}

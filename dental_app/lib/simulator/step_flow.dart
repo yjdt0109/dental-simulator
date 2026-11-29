@@ -887,6 +887,16 @@ extension _StepFlow on _SimulatorHomeScreenState {
           ),
         ),
         const SizedBox(height: 10),
+        // 😁 DTS 방식: 잘 된 스마일 사진을 통째로 입술 안에 끼우기
+        FilledButton.tonalIcon(
+          style: FilledButton.styleFrom(minimumSize: const Size(0, 48)),
+          onPressed: locked || _converting || _libBusy
+              ? null
+              : () => _openLibrary(p, smile: true),
+          icon: const Icon(Icons.sentiment_very_satisfied_rounded),
+          label: const Text('😁 스마일 라이브러리로 만들기 (사진 통째로)'),
+        ),
+        const SizedBox(height: 8),
         // 📐 AI 변환과 따로: 6전치 라이브러리를 입술 안에 끼워 넣기
         OutlinedButton.icon(
           style: OutlinedButton.styleFrom(minimumSize: const Size(0, 48)),
