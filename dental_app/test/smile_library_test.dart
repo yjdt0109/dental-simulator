@@ -80,8 +80,8 @@ void main() {
     expect(l.apply(const Offset(50, 40)).dx, closeTo(50, 1e-9));
   });
 
-  test('😁 기본 스마일 라이브러리 10장: 사진 파일이 있고 기준점이 왼쪽→오른쪽', () {
-    expect(kSmileLibs.length, 10);
+  test('😁 기본 스마일 라이브러리 20장: 사진 파일이 있고 기준점이 왼쪽→오른쪽', () {
+    expect(kSmileLibs.length, 20);
     for (final s in kSmileLibs) {
       expect(File(s.asset!).existsSync(), isTrue, reason: s.asset);
       expect(s.a.dx, lessThan(s.b.dx));

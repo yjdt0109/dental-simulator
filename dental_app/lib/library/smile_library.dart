@@ -41,7 +41,7 @@ class SmileLib {
 
 const _dir = 'assets/smile_library';
 
-/// 기본 라이브러리 (AI 로 만든 이상적인 스마일, 견치 끝 위치는 사진마다 확인해 넣음)
+/// 기본 라이브러리 (AI 로 만든 이상적인 스마일, 견치 끝 위치는 사진마다 확인해 넣음). 11~20 = 라운드형 (2026.11.27-n)
 const kSmileLibs = [
   SmileLib(
     id: '01',
@@ -112,6 +112,76 @@ const kSmileLibs = [
     asset: '$_dir/10_bold_BL1.jpg',
     a: Offset(0.17, 0.53),
     b: Offset(0.84, 0.53),
+  ),
+  SmileLib(
+    id: '11',
+    name: '라운드 · A1',
+    asset: '$_dir/11_round_A1.jpg',
+    a: Offset(0.18, 0.53),
+    b: Offset(0.82, 0.53),
+  ),
+  SmileLib(
+    id: '12',
+    name: '라운드 · 밝은 BL1',
+    asset: '$_dir/12_round_BL1.jpg',
+    a: Offset(0.15, 0.52),
+    b: Offset(0.85, 0.52),
+  ),
+  SmileLib(
+    id: '13',
+    name: '라운드 · 짧고 넓은',
+    asset: '$_dir/13_round_wide.jpg',
+    a: Offset(0.21, 0.53),
+    b: Offset(0.79, 0.53),
+  ),
+  SmileLib(
+    id: '14',
+    name: '라운드 · 젊은',
+    asset: '$_dir/14_round_young.jpg',
+    a: Offset(0.20, 0.50),
+    b: Offset(0.80, 0.50),
+  ),
+  SmileLib(
+    id: '15',
+    name: '라운드 · 여성형',
+    asset: '$_dir/15_round_feminine.jpg',
+    a: Offset(0.17, 0.53),
+    b: Offset(0.83, 0.53),
+  ),
+  SmileLib(
+    id: '16',
+    name: '라운드 · A2',
+    asset: '$_dir/16_round_A2.jpg',
+    a: Offset(0.22, 0.51),
+    b: Offset(0.78, 0.51),
+  ),
+  SmileLib(
+    id: '17',
+    name: '긴 난원(오보이드)',
+    asset: '$_dir/17_ovoid_long.jpg',
+    a: Offset(0.20, 0.58),
+    b: Offset(0.81, 0.58),
+  ),
+  SmileLib(
+    id: '18',
+    name: '라운드 · 자연스러운',
+    asset: '$_dir/18_round_natural.jpg',
+    a: Offset(0.21, 0.51),
+    b: Offset(0.80, 0.51),
+  ),
+  SmileLib(
+    id: '19',
+    name: '라운드 · 광택 BL2',
+    asset: '$_dir/19_round_gloss.jpg',
+    a: Offset(0.21, 0.54),
+    b: Offset(0.79, 0.54),
+  ),
+  SmileLib(
+    id: '20',
+    name: '라운드 사각-난원',
+    asset: '$_dir/20_round_squareoval.jpg',
+    a: Offset(0.15, 0.52),
+    b: Offset(0.85, 0.52),
   ),
 ];
 
