@@ -247,8 +247,7 @@ img.Image fitAiToSource(img.Image src, img.Image ai) {
   return alignAiToSource(src, a).image;
 }
 
-/// 📐 라이브러리 + AI: AI 결과를 합성 사진에 맞춘 뒤 [mask](흰색 = 라이브러리 치아) 안에서만 씀.
-/// 윤곽 가장자리 2px 만 부드럽게 섞음 → 치아 길이·모양은 라이브러리 그대로
+/// 📐😁 라이브러리 + AI: AI 결과를 합성 사진에 맞춘 뒤 [mask](흰색 = 라이브러리 치아) 안에서만, 색·조명만 옮김
 Uint8List blendInsideMask((img.Image, img.Image, img.Image) a) {
   final (comp, ai0, mask0) = a;
   final ai = fitAiToSource(comp, ai0);
@@ -256,20 +255,42 @@ Uint8List blendInsideMask((img.Image, img.Image, img.Image) a) {
   if (mask.width != comp.width || mask.height != comp.height) {
     mask = img.copyResize(mask, width: comp.width, height: comp.height);
   }
-  // 바깥으로는 넓히지 않고 안쪽으로만 부드럽게 (윤곽 밖으로 AI 가 새어 나가지 않게)
+  // 🎨 AI 에서는 '색·밝기(조명)'만 가져옴 (2026.11.27-v): 둘 다 크게 흐린 뒤 차이만 더함 → 치아 모양·경계·길이는
+  //    배열한 라이브러리 그대로. (예전엔 AI 픽셀을 그대로 써서 AI 가 윤곽 안에서 치아를 다시 그리면 길이가 바뀌었음)
+  final k = math.max(1, (math.max(comp.width, comp.height) / 64).round());
+  final sw = math.max(4, comp.width ~/ k), sh = math.max(4, comp.height ~/ k);
+  img.Image lowpass(img.Image im) => img.copyResize(
+    img.gaussianBlur(
+      img.copyResize(
+        im,
+        width: sw,
+        height: sh,
+        interpolation: img.Interpolation.average,
+      ),
+      radius: 2,
+    ),
+    width: comp.width,
+    height: comp.height,
+    interpolation: img.Interpolation.linear,
+  );
+  final lc = lowpass(comp), la = lowpass(ai);
   final soft = img.gaussianBlur(mask.clone(), radius: 2);
   final out = comp.clone();
+  int clampD(num d) =>
+      d.clamp(-30, 30).round(); // 너무 크게 바뀌는 곳(= AI 가 모양을 바꾼 곳)은 조금만
   for (var y = 0; y < comp.height; y++) {
     for (var x = 0; x < comp.width; x++) {
       if (mask.getPixel(x, y).r < 128) continue;
       final m = math.min(1.0, soft.getPixel(x, y).r / 255.0 * 1.6);
-      final c = comp.getPixel(x, y), r = ai.getPixel(x, y);
+      final c = comp.getPixel(x, y),
+          p = la.getPixel(x, y),
+          q = lc.getPixel(x, y);
       out.setPixelRgb(
         x,
         y,
-        (c.r * (1 - m) + r.r * m).round(),
-        (c.g * (1 - m) + r.g * m).round(),
-        (c.b * (1 - m) + r.b * m).round(),
+        (c.r + clampD(p.r - q.r) * m).round().clamp(0, 255),
+        (c.g + clampD(p.g - q.g) * m).round().clamp(0, 255),
+        (c.b + clampD(p.b - q.b) * m).round().clamp(0, 255),
       );
     }
   }

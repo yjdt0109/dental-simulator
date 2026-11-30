@@ -42,7 +42,9 @@ class SmileLibraryScreen extends StatefulWidget {
 class _SmileLibraryScreenState extends State<SmileLibraryScreen> {
   ui.Image? _img;
   List<Offset>? _lips;
-  bool _clip = true, _ai = true, _busy = false;
+  bool _clip = true,
+      _ai = false,
+      _busy = false; // 스마일 라이브러리는 실제 사진이라 AI 다듬기 기본 끔
   double _opacity = 1, _length = 1, _width = 1;
   String? _shade; // null = 원래 색
   double _shadeK = 0.8;
@@ -1127,8 +1129,10 @@ class _SmileLibraryScreenState extends State<SmileLibraryScreen> {
         contentPadding: EdgeInsets.zero,
         value: _ai,
         onChanged: (v) => setState(() => _ai = v),
-        title: const Text('완성 후 AI 로 자연스럽게'),
-        subtitle: const Text('조명·색만 환자 사진에 맞춰요. 치아 길이·모양은 라이브러리 그대로'),
+        title: const Text('완성 후 AI 로 조명·색 맞추기'),
+        subtitle: const Text(
+          '색·밝기만 환자 사진에 맞춰요 (치아 모양·길이는 배열한 그대로) · 보통은 꺼도 돼요',
+        ),
       ),
     ],
   );

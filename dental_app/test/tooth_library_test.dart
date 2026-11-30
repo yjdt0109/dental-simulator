@@ -27,6 +27,47 @@ Uint8List photo({int w = 400, int h = 300}) {
 }
 
 void main() {
+  test('🎨 AI 가 윤곽 안에서 치아를 짧게 다시 그려도 배열한 치아 모양·길이 그대로 (색·조명만)', () {
+    final comp = img.Image(width: 120, height: 120)
+      ..clear(img.ColorRgb8(40, 20, 20));
+    img.fillRect(
+      comp,
+      x1: 40,
+      y1: 20,
+      x2: 80,
+      y2: 90,
+      color: img.ColorRgb8(225, 220, 205),
+    ); // 길게 배열한 치아
+    final mask = img.Image(width: 120, height: 120, numChannels: 1);
+    img.fillRect(
+      mask,
+      x1: 40,
+      y1: 20,
+      x2: 80,
+      y2: 90,
+      color: img.ColorRgb8(255, 255, 255),
+    );
+    // AI: 치아를 짧게(아래 절반은 어둡게) 다시 그림
+    final ai = img.Image(width: 120, height: 120)
+      ..clear(img.ColorRgb8(40, 20, 20));
+    img.fillRect(
+      ai,
+      x1: 40,
+      y1: 20,
+      x2: 80,
+      y2: 55,
+      color: img.ColorRgb8(240, 236, 225),
+    );
+    final out = img.decodeJpg(blendInsideMask((comp, ai, mask)))!;
+    expect(
+      out.getPixel(60, 80).r,
+      greaterThan(180),
+      reason: '배열한 치아 아래쪽이 그대로 남음',
+    );
+    expect(out.getPixel(60, 40).r, greaterThan(215));
+    expect(out.getPixel(60, 110).r, lessThan(70)); // 윤곽 밖 그대로
+  });
+
   test('📐 AI 로 다듬어도 라이브러리 윤곽 밖은 그대로 (길이가 길어지지 않음)', () {
     final comp = img.Image(width: 100, height: 100)
       ..clear(img.ColorRgb8(40, 20, 20));

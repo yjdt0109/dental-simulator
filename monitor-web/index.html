@@ -9,14 +9,14 @@
 <link rel="icon" href="icons/icon-192.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@500;600;700&family=Noto+Sans+KR:wght@400;500;700;800&display=swap">
-<link rel="stylesheet" href="style.css?v=3.52">
+<link rel="stylesheet" href="style.css?v=3.53">
 </head>
 <body>
 <header class="bar">
   <div class="logo" aria-hidden="true">
     <svg width="22" height="22" viewBox="0 0 100 100"><path d="M32 24C18 24 17 42 22 52C27 62 28 80 36 80C43 80 42 62 50 62C58 62 57 80 64 80C72 80 73 62 78 52C83 42 82 24 68 24C60 24 56 29 50 29C44 29 40 24 32 24Z" fill="none" stroke="#fff" stroke-width="6" stroke-linejoin="round"/><line x1="50" y1="14" x2="50" y2="88" stroke="#fff" stroke-width="5" stroke-linecap="round"/></svg>
   </div>
-  <div class="brand"><b>상담 모니터 <span class="ver">v3.52</span></b><small id="sub">B&amp;A 치과 시뮬레이터</small></div>
+  <div class="brand"><b>상담 모니터 <span class="ver">v3.53</span></b><small id="sub">B&amp;A 치과 시뮬레이터</small></div>
   <select id="roomName" aria-label="상담실 이름">
     <option>상담실 1</option><option>상담실 2</option><option>상담실 3</option><option>상담실 4</option><option>원장실</option><option>대기실 TV</option>
   </select>
@@ -446,7 +446,7 @@
 </div>
 
 <script src="qrcode.min.js"></script>
-<script type="module" src="app.js?v=3.52"></script>
+<script type="module" src="app.js?v=3.53"></script>
 <div class="toast" id="toast" hidden></div>
 <div class="overlay" id="camOv" hidden role="dialog" aria-modal="true" aria-labelledby="camTitle">
   <div class="ov-card">
@@ -489,13 +489,13 @@
       <button class="btn icon" type="button" id="lqClose" aria-label="취소하고 닫기">✕</button>
     </div>
     <div class="ov-body lq-body">
-      <div class="lq-stage" id="lqStage"><canvas id="lqCanvas"></canvas><i class="lq-brush" id="lqBrush"></i><div class="lq-wait" id="lqWait">태블릿에서 사진을 받는 중…</div></div>
+      <div class="lq-stage" id="lqStage"><canvas id="lqCanvas"></canvas><i class="lq-brush" id="lqBrush"></i><div class="lq-zoom"><button type="button" class="btn icon" id="lqZin" title="확대">＋</button><button type="button" class="btn icon" id="lqZout" title="축소">－</button><button type="button" class="btn icon" id="lqZ1" title="실제 크기 (1:1)">1:1</button><b id="lqZv"></b></div><div class="lq-wait" id="lqWait">태블릿에서 사진을 받는 중…</div></div>
       <div class="lq-tools">
         <span class="seg" id="lqMode"><button type="button" data-m="push" aria-pressed="true">🖐 밀기</button><button type="button" data-m="restore" aria-pressed="false">↺ 원래대로 붓</button></span>
         <label class="lib-sl">붓 크기 <input type="range" id="lqSize" min="15" max="200" value="60"> <b id="lqSizeV"></b></label>
         <label class="lib-sl">세기 <input type="range" id="lqStr" min="20" max="100" value="80"> <b id="lqStrV"></b></label>
         <span class="lq-btns"><button type="button" class="btn sm" id="lqUndo">↶ 되돌리기</button><button type="button" class="btn sm" id="lqReset">처음으로</button><button type="button" class="btn sm" id="lqFit">⤢ 전체 보기</button></span>
-        <small class="p-note">휠: 확대 · 오른쪽 버튼(또는 스페이스+끌기): 화면 이동 · [ ] 키: 붓 크기</small>
+        <small class="p-note">확대: 휠 · ＋/－ 버튼 · 터치패드 두 손가락 · 화면 이동: 오른쪽 버튼(또는 스페이스+끌기) · [ ] 키: 붓 크기</small>
         <button type="button" class="convert" id="lqDone">✓ 완성 (목록에 추가)</button>
       </div>
     </div>

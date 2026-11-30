@@ -1465,6 +1465,7 @@ function lqFit() {
   const r = $('#lqStage').getBoundingClientRect();
   lq.z = Math.min(r.width / lq.w, r.height / lq.h);
   lq.ox = (r.width - lq.w * lq.z) / 2; lq.oy = (r.height - lq.h * lq.z) / 2;
+  $('#lqZv').textContent = Math.round(lq.z * 100) + '%';
 }
 $('#lqFit').addEventListener('click', () => { if (lq && lq.w) { lqFit(); lqDraw(); } });
 function lqToImg(e) { const r = $('#lqStage').getBoundingClientRect(); return [(e.clientX - r.left - lq.ox) / lq.z, (e.clientY - r.top - lq.oy) / lq.z]; }
@@ -1520,13 +1521,25 @@ lqSt.addEventListener('pointermove', (e) => {
 });
 lqSt.addEventListener('pointerup', () => { lqDrag = null; });
 lqSt.addEventListener('pointerleave', () => { $('#lqBrush').style.width = '0px'; });
+function lqZoomAt(mx, my, z) {
+  const ix = (mx - lq.ox) / lq.z, iy = (my - lq.oy) / lq.z;
+  lq.z = Math.min(20, Math.max(0.05, z));
+  lq.ox = mx - ix * lq.z; lq.oy = my - iy * lq.z;
+  $('#lqZv').textContent = Math.round(lq.z * 100) + '%';
+  lqDraw();
+}
 lqSt.addEventListener('wheel', (e) => {
   if (!lq || !lq.w) return; e.preventDefault();
-  const r = lqSt.getBoundingClientRect(), mx = e.clientX - r.left, my = e.clientY - r.top;
-  const ix = (mx - lq.ox) / lq.z, iy = (my - lq.oy) / lq.z;
-  lq.z = Math.min(20, Math.max(0.05, lq.z * (e.deltaY < 0 ? 1.15 : 1 / 1.15)));
-  lq.ox = mx - ix * lq.z; lq.oy = my - iy * lq.z; lqDraw();
+  const r = lqSt.getBoundingClientRect();
+  // 터치패드 두 손가락(ctrl+휠)은 작게, 마우스 휠은 한 칸씩
+  const f = e.ctrlKey ? Math.exp(-e.deltaY * 0.01) : (e.deltaY < 0 ? 1.15 : 1 / 1.15);
+  lqZoomAt(e.clientX - r.left, e.clientY - r.top, lq.z * f);
 }, { passive: false });
+function lqZoomCenter(f) { if (!lq || !lq.w) return; const r = lqSt.getBoundingClientRect(); lqZoomAt(r.width / 2, r.height / 2, f === 0 ? 1 : lq.z * f); }
+for (const [id, f] of [['lqZin', 1.4], ['lqZout', 1 / 1.4], ['lqZ1', 0]]) {
+  $('#' + id).addEventListener('pointerdown', (e) => e.stopPropagation());
+  $('#' + id).addEventListener('click', (e) => { e.stopPropagation(); lqZoomCenter(f); });
+}
 window.addEventListener('keydown', (e) => {
   if ($('#lqOv').hidden) return;
   if (e.code === 'Space') { lqSpace = true; e.preventDefault(); }
