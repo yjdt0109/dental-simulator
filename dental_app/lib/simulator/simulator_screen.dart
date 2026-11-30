@@ -1799,7 +1799,10 @@ class _SimulatorHomeScreenState extends State<SimulatorHomeScreen> {
           c.tx.contains('미백')) {
         if (mounted)
           setState(() => _convertMsg = '미백: 치아 모양은 원본 그대로, 색만 맞추는 중…');
-        after = await compute(colorOnlyFromAi, (p.baseBytes, aW, null));
+        final both =
+            c.teeth.any((t) => t ~/ 10 <= 2) &&
+            c.teeth.any((t) => t ~/ 10 >= 3);
+        after = await compute(colorOnlyFromAi2, (p.baseBytes, aW, null, both));
         usedTag = usedTag.isEmpty ? '색만' : '$usedTag · 색만';
       }
       if (after == null) {
@@ -4000,6 +4003,14 @@ class _SimulatorHomeScreenState extends State<SimulatorHomeScreen> {
                 _QuickButton(
                   '하악 앞니 6개',
                   locked ? null : () => _toggleGroup(kLower6),
+                ),
+                _QuickButton(
+                  '상악 전체',
+                  locked ? null : () => _toggleGroup(kUpperAll),
+                ),
+                _QuickButton(
+                  '하악 전체',
+                  locked ? null : () => _toggleGroup(kLowerAll),
                 ),
                 _QuickButton(
                   '선택 해제',

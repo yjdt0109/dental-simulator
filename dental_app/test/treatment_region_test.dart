@@ -112,4 +112,40 @@ void main() {
     expect(out.getPixel(100, 50).r, lessThan(70), reason: '치아 사이 틈은 그대로');
     expect(out.getPixel(70, 90).r, lessThan(70), reason: '길어진 부분 없음');
   });
+
+  test('🦷 미백 상·하악: AI 가 아랫니를 빠뜨려도 윗니만큼 밝게', () {
+    final o = img.Image(width: 200, height: 200)
+      ..clear(img.ColorRgb8(40, 20, 20));
+    img.fillRect(
+      o,
+      x1: 40,
+      y1: 20,
+      x2: 160,
+      y2: 80,
+      color: img.ColorRgb8(170, 150, 110),
+    ); // 윗니
+    img.fillRect(
+      o,
+      x1: 40,
+      y1: 120,
+      x2: 160,
+      y2: 180,
+      color: img.ColorRgb8(170, 150, 110),
+    ); // 아랫니
+    final a = o.clone();
+    img.fillRect(
+      a,
+      x1: 40,
+      y1: 20,
+      x2: 160,
+      y2: 80,
+      color: img.ColorRgb8(225, 215, 195),
+    ); // 윗니만 미백
+    final oj = img.encodeJpg(o), aj = img.encodeJpg(a);
+    final no = img.decodeJpg(colorOnlyFromAi2((oj, aj, null, false)))!;
+    final yes = img.decodeJpg(colorOnlyFromAi2((oj, aj, null, true)))!;
+    expect(no.getPixel(100, 150).b, lessThan(125), reason: '예전: 아랫니 그대로');
+    expect(yes.getPixel(100, 150).b, greaterThan(150), reason: '아랫니도 밝게');
+    expect(yes.getPixel(100, 100).r, lessThan(70), reason: '입 안 어두운 곳은 그대로');
+  });
 }

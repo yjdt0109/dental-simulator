@@ -57,6 +57,9 @@ function teethSummary(list) {
   if (list.length === 6 && has(UPPER6)) return '상악 앞니 6개';
   if (list.length === 6 && has(LOWER6)) return '하악 앞니 6개';
   if (list.length === 12 && has(UPPER6) && has(LOWER6)) return '상·하악 앞니 12개';
+  if (list.length === 32) return '상·하악 전체';
+  if (list.length === 16 && has(UPPER)) return '상악 전체';
+  if (list.length === 16 && has(LOWER)) return '하악 전체';
   return list.length <= 4 ? list.map((t) => '#' + t).join(' ') : `#${list[0]} 외 ${list.length - 1}개`;
 }
 

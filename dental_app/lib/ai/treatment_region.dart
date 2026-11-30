@@ -190,8 +190,13 @@ Uint8List restrictToRegion((Uint8List, Uint8List, ui.Rect) a) {
 /// 🦷 미백만 할 때 (2026.11.30-d): AI 가 치아를 새로 그리면 모양·배열이 바뀜 → **원본 픽셀을 그대로 두고**
 /// AI 결과의 '색·밝기'만 옮김. 원본에서 치아처럼 보이는(밝고 채도 낮은) 픽셀에만, 흐린(저주파) 차이를 더함.
 /// [r](0~1) 이 있으면 그 범위 안에서만
-Uint8List colorOnlyFromAi((Uint8List, Uint8List, ui.Rect?) a) {
-  final (ob, ab, r) = a;
+Uint8List colorOnlyFromAi((Uint8List, Uint8List, ui.Rect?) a) =>
+    colorOnlyFromAi2((a.$1, a.$2, a.$3, false));
+
+/// [fillMissed] = true (상·하악을 모두 골랐을 때): AI 가 밝혀 준 치아들의 평균 변화량을 재서,
+/// AI 가 빠뜨린(거의 안 바꾼) 치아에도 그만큼 적용 (2026.11.30-e: AI 가 아랫니를 미백 안 해 주는 문제)
+Uint8List colorOnlyFromAi2((Uint8List, Uint8List, ui.Rect?, bool) a) {
+  final (ob, ab, r, fillMissed) = a;
   final o = img.decodeImage(ob)!;
   var ai = img.decodeImage(ab)!;
   final w = o.width, h = o.height;
@@ -223,30 +228,68 @@ Uint8List colorOnlyFromAi((Uint8List, Uint8List, ui.Rect?) a) {
   final lo = low(o), la = low(ai);
   final x0 = ((r?.left ?? 0) * w).floor(), x1 = ((r?.right ?? 1) * w).ceil();
   final y0 = ((r?.top ?? 0) * h).floor(), y1 = ((r?.bottom ?? 1) * h).ceil();
+  // 치아 같은 정도: 밝고(>75) 채도 낮음(<0.45), 붉은 잇몸·입술 제외
+  double toothT(img.Pixel s) {
+    final l = 0.3 * s.r + 0.59 * s.g + 0.11 * s.b;
+    final mx = math.max(s.r, math.max(s.g, s.b)),
+        mn = math.min(s.r, math.min(s.g, s.b));
+    final sat = mx == 0 ? 0.0 : (mx - mn) / mx;
+    if (s.r - s.g > 45) return 0;
+    return ((l - 75) / 40).clamp(0.0, 1.0) *
+        ((0.5 - sat) / 0.15).clamp(0.0, 1.0);
+  }
+
+  // AI 가 그 자리를 어둡게(모양을 바꿔서) 그렸으면 밝아지는 쪽만 반영
+  double d(num pa, num qa) => (pa - qa).clamp(-12, 60).toDouble();
+  final xs = math.max(0, x0), xe = math.min(w, x1);
+  final ys = math.max(0, y0), ye = math.min(h, y1);
+  // ① AI 가 실제로 밝힌 치아 픽셀의 평균 변화량
+  var gR = 0.0, gG = 0.0, gB = 0.0, gN = 0.0;
+  if (fillMissed) {
+    for (var y = ys; y < ye; y += 2) {
+      for (var x = xs; x < xe; x += 2) {
+        final s = o.getPixel(x, y);
+        final t = toothT(s);
+        if (t < 0.6) continue;
+        final p = la.getPixel(x, y), q = lo.getPixel(x, y);
+        final dr = d(p.r, q.r), dg = d(p.g, q.g), db = d(p.b, q.b);
+        if (0.3 * dr + 0.59 * dg + 0.11 * db < 8) continue; // 안 바뀐 곳은 빼고
+        gR += dr;
+        gG += dg;
+        gB += db;
+        gN++;
+      }
+    }
+  }
+  final hasG = gN >= 50;
+  if (hasG) {
+    gR /= gN;
+    gG /= gN;
+    gB /= gN;
+  }
+  final gL = 0.3 * gR + 0.59 * gG + 0.11 * gB;
   final out = o.clone();
-  for (var y = math.max(0, y0); y < math.min(h, y1); y++) {
-    for (var x = math.max(0, x0); x < math.min(w, x1); x++) {
+  for (var y = ys; y < ye; y++) {
+    for (var x = xs; x < xe; x++) {
       final s = o.getPixel(x, y);
-      final l = 0.3 * s.r + 0.59 * s.g + 0.11 * s.b;
-      final mx = math.max(s.r, math.max(s.g, s.b)),
-          mn = math.min(s.r, math.min(s.g, s.b));
-      final sat = mx == 0 ? 0.0 : (mx - mn) / mx;
-      // 치아 같은 정도: 밝고(>75) 채도 낮음(<0.45), 붉은 잇몸·입술 제외
-      final redish = s.r - s.g > 45;
-      final t = redish
-          ? 0.0
-          : ((l - 75) / 40).clamp(0.0, 1.0) *
-                ((0.5 - sat) / 0.15).clamp(0.0, 1.0);
+      final t = toothT(s);
       if (t <= 0) continue;
       final p = la.getPixel(x, y), q = lo.getPixel(x, y);
-      // AI 가 그 자리를 어둡게(모양을 바꿔서) 그렸으면 밝아지는 쪽만 반영
-      double d(num pa, num qa) => (pa - qa).clamp(-12, 60).toDouble();
+      var dr = d(p.r, q.r), dg = d(p.g, q.g), db = d(p.b, q.b);
+      if (hasG && gL > 0) {
+        // ② AI 가 덜 밝힌 치아는 평균 변화량 쪽으로 채움
+        final lL = 0.3 * dr + 0.59 * dg + 0.11 * db;
+        final k = ((0.7 * gL - lL) / (0.7 * gL)).clamp(0.0, 1.0);
+        dr += (gR - dr) * k;
+        dg += (gG - dg) * k;
+        db += (gB - db) * k;
+      }
       out.setPixelRgb(
         x,
         y,
-        (s.r + d(p.r, q.r) * t).round().clamp(0, 255),
-        (s.g + d(p.g, q.g) * t).round().clamp(0, 255),
-        (s.b + d(p.b, q.b) * t).round().clamp(0, 255),
+        (s.r + dr * t).round().clamp(0, 255),
+        (s.g + dg * t).round().clamp(0, 255),
+        (s.b + db * t).round().clamp(0, 255),
       );
     }
   }

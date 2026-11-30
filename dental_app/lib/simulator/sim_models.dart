@@ -98,6 +98,42 @@ const kLowerArch = [
 ];
 const kUpper6 = [13, 12, 11, 21, 22, 23];
 const kLower6 = [43, 42, 41, 31, 32, 33];
+const kUpperAll = [
+  18,
+  17,
+  16,
+  15,
+  14,
+  13,
+  12,
+  11,
+  21,
+  22,
+  23,
+  24,
+  25,
+  26,
+  27,
+  28,
+];
+const kLowerAll = [
+  48,
+  47,
+  46,
+  45,
+  44,
+  43,
+  42,
+  41,
+  31,
+  32,
+  33,
+  34,
+  35,
+  36,
+  37,
+  38,
+];
 List<int> sortTeeth(Iterable<int> set) =>
     [...kUpperArch, ...kLowerArch].where(set.contains).toList();
 
@@ -112,6 +148,9 @@ String teethSummary(List<int> list) {
   if (list.length == 6 && has(kUpper6)) return '상악 앞니 6개';
   if (list.length == 6 && has(kLower6)) return '하악 앞니 6개';
   if (list.length == 12 && has(kUpper6) && has(kLower6)) return '상·하악 앞니 12개';
+  if (list.length == 32) return '상·하악 전체';
+  if (list.length == 16 && has(kUpperAll)) return '상악 전체';
+  if (list.length == 16 && has(kLowerAll)) return '하악 전체';
   if (list.length <= 4) return list.map((t) => '#$t').join(' ');
   return '#${list.first} 외 ${list.length - 1}개';
 }
