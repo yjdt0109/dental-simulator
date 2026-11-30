@@ -64,6 +64,8 @@ class _LibraryScreenState extends State<LibraryScreen> {
   final Set<int> _teeth = {...kLibOrder6};
   final Map<int, ToothAdj> _adj = {};
   int? _sel; // 조절할 치아 (null = 전체)
+  String? _customShade; // 내 라이브러리(사진 치아) 쉐이드, null = 원래 색
+  double _customShadeK = 0.8;
   List<String> _customNames = const [];
   CustomLibrary? _custom;
 
@@ -200,6 +202,17 @@ class _LibraryScreenState extends State<LibraryScreen> {
     mask: mask,
     highlight: highlight,
     opacity: opacity,
+    customShade: _customShade == null
+        ? null
+        : (() {
+            final t = shadeById(_customShade!).tooth;
+            return (
+              (t.r * 255).round(),
+              (t.g * 255).round(),
+              (t.b * 255).round(),
+            );
+          })(),
+    customShadeK: _customShadeK,
   );
 
   Future<Uint8List> _render(int w, int h, bool mask) async {
@@ -805,7 +818,35 @@ class _LibraryScreenState extends State<LibraryScreen> {
                   onSelected: (_) => setState(() => _shade = sh.id),
                 ),
             ],
+          )
+        else ...[
+          // 사진 치아도 쉐이드 (평균색 → 목표색, 2026.11.27-o)
+          Wrap(
+            spacing: 6,
+            children: [
+              ChoiceChip(
+                label: const Text('원래 색'),
+                selected: _customShade == null,
+                onSelected: (_) => setState(() => _customShade = null),
+              ),
+              for (final sh in kShades)
+                ChoiceChip(
+                  label: Text(sh.id),
+                  selected: _customShade == sh.id,
+                  onSelected: (_) => setState(() => _customShade = sh.id),
+                ),
+            ],
           ),
+          if (_customShade != null)
+            _slider(
+              '쉐이드 강도',
+              _customShadeK,
+              0.1,
+              1,
+              (v) => setState(() => _customShadeK = v),
+              '${(_customShadeK * 100).round()}%',
+            ),
+        ],
         SwitchListTile(
           contentPadding: EdgeInsets.zero,
           value: _clip && _lips != null,

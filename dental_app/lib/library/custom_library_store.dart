@@ -75,6 +75,19 @@ Map<int, Uint8List> prepareLibraryPngs(List<(String, Uint8List)> files) {
   return out;
 }
 
+/// 투명하지 않은 곳의 평균색
+(double, double, double) meanOpaque(Uint8List rgba) {
+  var r = 0.0, g = 0.0, b = 0.0, n = 0;
+  for (var i = 0; i + 3 < rgba.length; i += 4) {
+    if (rgba[i + 3] < 128) continue;
+    r += rgba[i];
+    g += rgba[i + 1];
+    b += rgba[i + 2];
+    n++;
+  }
+  return n == 0 ? (200, 200, 200) : (r / n, g / n, b / n);
+}
+
 class CustomLibraryStore {
   /// 테스트용 저장 폴더 (null 이면 앱 문서 폴더)
   static Directory? debugDir;
@@ -119,13 +132,17 @@ class CustomLibraryStore {
     final d = Directory('${r.path}/$name');
     if (!d.existsSync()) return null;
     final images = <int, ui.Image>{};
+    final means = <int, (double, double, double)>{};
     for (final f in d.listSync().whereType<File>()) {
       final fdi = fdiFromName(f.uri.pathSegments.last);
       if (fdi == null) continue;
       final codec = await ui.instantiateImageCodec(await f.readAsBytes());
-      images[fdi] = (await codec.getNextFrame()).image;
+      final im = (await codec.getNextFrame()).image;
+      images[fdi] = im;
+      final bd = await im.toByteData(format: ui.ImageByteFormat.rawRgba);
+      if (bd != null) means[fdi] = meanOpaque(bd.buffer.asUint8List());
     }
-    return images.isEmpty ? null : CustomLibrary(name, images);
+    return images.isEmpty ? null : CustomLibrary(name, images, means: means);
   }
 
   /// 파일들 → 정리해서 저장. 저장된 치아 번호들을 돌려줌

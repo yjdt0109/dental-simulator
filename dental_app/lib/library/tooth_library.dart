@@ -256,9 +256,12 @@ class ToothAdj {
 
 /// 내 라이브러리 (실제 치아 사진 · STL 렌더링 PNG): 치아 번호 → 배경 투명 이미지 (치아에 딱 맞게 자른 것)
 class CustomLibrary {
-  CustomLibrary(this.name, this.images);
+  CustomLibrary(this.name, this.images, {this.means = const {}});
   final String name;
   final Map<int, ui.Image> images;
+
+  /// 치아 사진마다 평균색 (쉐이드 바꿀 때 기준)
+  final Map<int, (double, double, double)> means;
 
   /// 이 치아의 그림 (없으면 반대쪽 같은 치아를 좌우로 뒤집어 씀)
   (ui.Image, bool)? imageFor(int fdi) {
@@ -309,6 +312,8 @@ void paintLibrary(
   CustomLibrary? custom,
   bool mask = false,
   int? highlight,
+  (int, int, int)? customShade,
+  double customShadeK = 0.8,
 }) {
   c.save();
   if (clip != null) c.clipPath(clip);
@@ -326,7 +331,20 @@ void paintLibrary(
     c.translate(-r.center.dx, -r.top);
     final im = custom?.imageFor(s.fdi);
     if (im != null) {
-      _paintImageTooth(c, r, im.$1, im.$2, mask);
+      final fdiSrc = custom!.images.containsKey(s.fdi)
+          ? s.fdi
+          : (s.fdi < 20 ? s.fdi + 10 : s.fdi - 10);
+      final mean = custom.means[fdiSrc];
+      _paintImageTooth(
+        c,
+        r,
+        im.$1,
+        im.$2,
+        mask,
+        filter: (customShade == null || mean == null)
+            ? null
+            : shadeMatrix(mean, customShade, customShadeK),
+      );
     } else {
       final path = toothPath(r, f, s.kind, s.mesialRight);
       if (mask) {
@@ -350,11 +368,51 @@ void paintLibrary(
   c.restore();
 }
 
-void _paintImageTooth(Canvas c, Rect r, ui.Image im, bool flip, bool mask) {
+/// 사진 치아 평균색 → 목표 쉐이드 색 필터 (GPU)
+ColorFilter shadeMatrix(
+  (double, double, double) mean,
+  (int, int, int) target,
+  double k,
+) {
+  double g(double m, int t) => 1 + (t / math.max(1, m) - 1) * k;
+  return ColorFilter.matrix([
+    g(mean.$1, target.$1),
+    0,
+    0,
+    0,
+    0,
+    0,
+    g(mean.$2, target.$2),
+    0,
+    0,
+    0,
+    0,
+    0,
+    g(mean.$3, target.$3),
+    0,
+    0,
+    0,
+    0,
+    0,
+    1,
+    0,
+  ]);
+}
+
+void _paintImageTooth(
+  Canvas c,
+  Rect r,
+  ui.Image im,
+  bool flip,
+  bool mask, {
+  ColorFilter? filter,
+}) {
   final src = Rect.fromLTWH(0, 0, im.width.toDouble(), im.height.toDouble());
   final p = Paint()..filterQuality = FilterQuality.high;
   if (mask) {
     p.colorFilter = const ColorFilter.mode(Colors.white, BlendMode.srcIn);
+  } else if (filter != null) {
+    p.colorFilter = filter;
   }
   if (flip) {
     c.save();

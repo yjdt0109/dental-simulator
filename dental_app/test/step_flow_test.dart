@@ -8,6 +8,7 @@ import 'package:dental_app/simulator/compare_viewer.dart';
 import 'package:dental_app/simulator/sim_models.dart';
 import 'package:dental_app/simulator/simulator_screen.dart';
 import 'package:flutter/material.dart';
+import 'package:dental_app/library/smile_library_screen.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:image/image.dart' as img;
 
@@ -177,6 +178,19 @@ void main() {
     expect(find.textContaining('정하늘 After 1  ▾'), findsOneWidget);
     expect(find.text('📐 6전치 라이브러리로 만들기 (따로)'), findsOneWidget);
     expect(find.text('😁 스마일 라이브러리로 만들기 (사진 통째로)'), findsOneWidget);
+    // PC [😁 스마일 라이브러리] → 태블릿에서 화면이 열리고, PC 취소로 닫힘
+    send({'t': 'libOpen'});
+    await _settle(
+      t,
+      until: () => find.byType(SmileLibraryScreen).evaluate().isNotEmpty,
+    );
+    expect(find.byType(SmileLibraryScreen), findsOneWidget);
+    send({'t': 'libCancel'});
+    await _settle(
+      t,
+      until: () => find.byType(SmileLibraryScreen).evaluate().isEmpty,
+    );
+    expect(find.byType(SmileLibraryScreen), findsNothing);
     send({'t': 'step', 'v': 4});
     await _settle(t);
     expect(find.text('🖐 밀어서 다듬기 (길이 · 잇몸 쪽으로 밀기)'), findsOneWidget);

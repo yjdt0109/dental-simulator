@@ -338,6 +338,7 @@ function renderPanel(teeth, tx, view) {
   $('#engineNow').textContent = !state.useAi ? '엔진: AI 꺼짐 (기본 미백 방식) · 켜기는 ⚙ 고급' : `엔진: ${ENG[state.engineEff || state.engine] || '-'}${state.engineNote ? ' · ' + state.engineNote : ''} · 바꾸기는 ⚙ 고급`;
   // 💾 저장 버튼 · PC 폴더 저장 상태
   $('#saveBtn').disabled = !state.hasAfter || locked() || !!state.converting;
+  renderLibBtn();
   $('#saveBtn').textContent = locked() ? '✓ 저장·상담 완료됨' : '💾 저장 및 상담 완료';
   if (!/저장하는 중/.test($('#saveNote').textContent) || locked()) {
     $('#saveNote').innerHTML = locked() ? '환자 기록에 저장됐어요' + (pcDirState === 'on' ? ` · 💾 PC 폴더(${esc(pcDir.name)})에도 저장` : '')
@@ -881,6 +882,8 @@ async function start() {
   onValue(ref(db, base + '/archive'), (s) => { archive = s.val(); renderArchive(); });
   onValue(ref(db, base + '/archiveFull'), (s) => { const v = s.val(); if (v) gotBackup(v); });
   onValue(ref(db, base + '/slotImg'), (s) => { slotImg = s.val() || {}; renderSlots(); });
+  onValue(ref(db, base + '/libView'), (s) => { libView = s.val(); renderLib(); });
+  onValue(ref(db, base + '/libThumbs'), (s) => { libThumbs = s.val() || {}; renderLib(true); });
   onValue(ref(db, base + '/slotGhost'), (s) => { slotGhost = s.val() || {}; if (!$('#camOv').hidden) camGhostApply(); });
   onValue(ref(db, base + '/smileImg'), (s) => {
     smileData = s.val();
@@ -1375,6 +1378,78 @@ for (const k of [1, 2]) {
     camStop(); closeOv('camOv');
   });
 }
+
+// 😁 v3.48 스마일 라이브러리 (태블릿 2026.11.27-o 이상): 태블릿 화면을 열고 PC 에서 조작, 미리보기는 태블릿이 보냄
+let libView = null, libThumbs = {}, libGridKey = '';
+function renderLibBtn() {
+  const b = $('#libBtn'); if (!b) return;
+  b.hidden = !(state && state.libOk) || locked();
+  b.disabled = !!(state && (state.converting || state.libBusy));
+  b.textContent = state && state.libBusy ? '😁 AI 로 자연스럽게 맞추는 중…' : '😁 스마일 라이브러리로 만들기';
+}
+$('#libBtn').addEventListener('click', () => { cmd('libOpen'); $('#libBtn').disabled = true; setTimeout(renderLibBtn, 3000); });
+function libSet(id, v, fmt) { const el = $('#' + id); if (document.activeElement !== el) el.value = v; $('#' + id + 'V').textContent = fmt; }
+function renderLib(thumbsOnly) {
+  const v = libView, ov = $('#libOv');
+  if (!v || !v.open) { if (!ov.hidden) ov.hidden = true; return; }
+  if (ov.hidden && !thumbsOnly) ov.hidden = false;
+  // 스마일 목록 (바뀔 때만 다시 그림)
+  const key = JSON.stringify([v.libs, v.cur, Object.keys(libThumbs).length]);
+  if (key !== libGridKey) {
+    libGridKey = key;
+    $('#libGrid').innerHTML = (v.libs || []).map((l) => `<button type="button" data-lib="${esc(l.id)}" class="${l.id === v.cur ? 'on' : ''}">`
+      + (libThumbs[l.id] ? `<img src="data:image/jpeg;base64,${libThumbs[l.id]}" alt="">` : '<img alt="">') + `<span>${esc(l.n)}</span></button>`).join('');
+  }
+  if (thumbsOnly) return;
+  $('#libShades').innerHTML = ['', ...(v.shades || [])].map((s) => `<button type="button" class="chipbtn" aria-pressed="${(v.shade || '') === s}" data-shade="${esc(s)}"><b>${s ? esc(s) : '원래 색'}</b></button>`).join('');
+  $('#libShadeKRow').hidden = !v.shade;
+  libSet('libShadeK', Math.round((v.shadeK || 0.8) * 100), Math.round((v.shadeK || 0.8) * 100) + '%');
+  libSet('libWidth', Math.round((v.width || 1) * 100), Math.round((v.width || 1) * 100) + '%');
+  libSet('libLength', Math.round((v.length || 1) * 100), Math.round((v.length || 1) * 100) + '%');
+  libSet('libOpacity', Math.round((v.opacity || 1) * 100), Math.round((v.opacity || 1) * 100) + '%');
+  $('#libClip').checked = !!v.clip; $('#libClip').disabled = !v.lips;
+  $('#libAi').checked = !!v.ai;
+  $('#libDone').disabled = !!v.busy;
+  if (v.img) $('#libImg').src = 'data:image/jpeg;base64,' + v.img;
+  // 점 (사진 전체 0~1 → 미리보기 안 위치)
+  const c = v.crop || [0, 0, 1, 1];
+  for (const [id, pt] of [['libP', v.p], ['libQ', v.q]]) {
+    const el = $('#' + id);
+    if (!pt) { el.hidden = true; continue; }
+    const x = (pt[0] - c[0]) / (c[2] - c[0]), y = (pt[1] - c[1]) / (c[3] - c[1]);
+    el.hidden = x < 0 || x > 1 || y < 0 || y > 1;
+    el.style.left = (x * 100) + '%'; el.style.top = (y * 100) + '%';
+  }
+}
+$('#libGrid').addEventListener('click', (e) => { const b = e.target.closest('[data-lib]'); if (b) cmd('libPick', b.dataset.lib); });
+$('#libShades').addEventListener('click', (e) => { const b = e.target.closest('[data-shade]'); if (b) cmd('libShade', b.dataset.shade || null); });
+for (const [id, c] of [['libShadeK', 'libShadeK'], ['libWidth', 'libWidth'], ['libLength', 'libLength'], ['libOpacity', 'libOpacity']]) {
+  let t = 0;
+  $('#' + id).addEventListener('input', (e) => {
+    $('#' + id + 'V').textContent = e.target.value + '%';
+    clearTimeout(t); t = setTimeout(() => cmd(c, Number(e.target.value) / 100), 120);
+  });
+}
+$('#libClip').addEventListener('change', (e) => cmd('libClip', e.target.checked));
+$('#libAi').addEventListener('change', (e) => cmd('libAi', e.target.checked));
+$('#libDone').addEventListener('click', () => { cmd('libDone'); $('#libDone').disabled = true; });
+$('#libCancel').addEventListener('click', () => { cmd('libCancel'); $('#libOv').hidden = true; });
+$('#libStage').addEventListener('click', (e) => {
+  const v = libView; if (!v) return;
+  const r = $('#libImg').getBoundingClientRect(), c = v.crop || [0, 0, 1, 1];
+  const fx = (e.clientX - r.left) / r.width, fy = (e.clientY - r.top) / r.height;
+  if (fx < 0 || fx > 1 || fy < 0 || fy > 1) return;
+  const i = Number((document.querySelector('input[name=libPt]:checked') || {}).value || 1);
+  cmd('libPoint', { i, x: c[0] + fx * (c[2] - c[0]), y: c[1] + fy * (c[3] - c[1]) });
+  // 찍고 나면 다음 점으로
+  const next = document.querySelector(`input[name=libPt][value="${i === 1 ? 2 : 1}"]`); if (next) next.checked = true;
+});
+document.querySelectorAll('[data-mv]').forEach((b) => b.addEventListener('click', () => {
+  const v = libView; if (!v) return;
+  const c = v.crop || [0, 0, 1, 1], [dx, dy] = b.dataset.mv.split(',').map(Number);
+  cmd('libMove', { dx: dx * (c[2] - c[0]) * 0.01, dy: dy * (c[3] - c[1]) * 0.01 });
+}));
+window.__libView = (v) => { libView = v; renderLib(); }; // 시험용
 
 // 📸 v3.46 가이드 촬영: ① 고스트(반투명 사진·윤곽선) ② 가이드선 ③ 실시간 자동 확인 (태블릿 앱과 같은 기준)
 let slotGhost = {}, camGm = 'photo', camRef = null, camOutlineKey = '';

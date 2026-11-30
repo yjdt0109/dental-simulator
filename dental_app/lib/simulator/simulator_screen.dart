@@ -263,6 +263,8 @@ class _SimulatorHomeScreenState extends State<SimulatorHomeScreen> {
         for (final b in _baseChoices(p)) {'k': b.k, 'n': b.n, 'l': b.label},
       ],
       'baseNow': '${p.slot}:${p.baseIndex}',
+      'libOk': true, // PC 에서 스마일 라이브러리 열기 가능 (2026.11.27-o)
+      'libBusy': _libBusy,
       'rzOk': _mode != _ViewMode.edit && _rzTargetOf(p) != null,
       'rzOf': (() {
         final n = _rzTargetOf(p);
@@ -1216,6 +1218,23 @@ class _SimulatorHomeScreenState extends State<SimulatorHomeScreen> {
             qt.startsWith('rec'))) {
       setState(() {}); // ack
       QaRemote.instance.handle(qt, m['v']);
+      return;
+    }
+    // 😁 스마일 라이브러리 (PC 에서 열기·조작, 2026.11.27-o)
+    if (qt is String && qt.startsWith('lib')) {
+      setState(() {}); // ack
+      if (qt == 'libOpen') {
+        final p = _cur;
+        if (p != null &&
+            !SmileRemote.open &&
+            _c.doneAt == null &&
+            !_libBusy &&
+            !_converting) {
+          _openLibrary(p, smile: true);
+        }
+      } else {
+        SmileRemote.handle(qt, m['v']);
+      }
       return;
     }
     if (_cur == null) return;

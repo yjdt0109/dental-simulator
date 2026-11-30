@@ -46,6 +46,117 @@ Future<void> waitFor(
 }
 
 void main() {
+  test('🎨 쉐이드: 치아만 목표 색으로, 잇몸·입 안은 그대로', () {
+    // 픽셀 3개: 치아(225,220,205) · 잇몸(210,120,130) · 입 안(20,10,10)
+    final rgba = Uint8List.fromList([
+      225,
+      220,
+      205,
+      255,
+      210,
+      120,
+      130,
+      255,
+      20,
+      10,
+      10,
+      255,
+    ]);
+    final out = recolorTeeth((rgba, (246, 244, 237), 1.0)); // BL1
+    expect(out[0], greaterThan(240)); // 치아 → 밝은 BL1
+    expect(out[1], greaterThan(238));
+    expect(out.sublist(4, 8), [210, 120, 130, 255]); // 잇몸 그대로
+    expect(out.sublist(8, 12), [20, 10, 10, 255]); // 입 안 그대로
+    final half = recolorTeeth((rgba, (229, 214, 185), 0.5)); // A2 50%
+    expect(half[2], inInclusiveRange(186, 204)); // 원래 205 와 185 사이
+    expect(libShadeRgb('A3'), isNotNull);
+    expect(libShadeRgb(null), isNull);
+  });
+
+  testWidgets('😁 쉐이드 버튼·폭 막대 + PC 명령(고르기·쉐이드·폭·점·완성)', (t) async {
+    t.view.physicalSize = const Size(1280, 800);
+    t.view.devicePixelRatio = 1;
+    addTearDown(t.view.reset);
+    debugLibraryLips = () => const [
+      Offset(0.30, 0.4167),
+      Offset(0.70, 0.4167),
+      Offset(0.70, 0.6167),
+      Offset(0.30, 0.6167),
+    ];
+    addTearDown(() => debugLibraryLips = null);
+    LibraryResult? got;
+    await t.pumpWidget(
+      MaterialApp(
+        theme: buildTheme(),
+        home: Builder(
+          builder: (ctx) => Scaffold(
+            body: TextButton(
+              onPressed: () async =>
+                  got = await Navigator.of(ctx).push<LibraryResult>(
+                    MaterialPageRoute(
+                      builder: (_) => SmileLibraryScreen(
+                        image: face(),
+                        imageSize: const Size(400, 300),
+                      ),
+                    ),
+                  ),
+              child: const Text('열기'),
+            ),
+          ),
+        ),
+      ),
+    );
+    await t.tap(find.text('열기'));
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 500));
+    await waitFor(t, () => SmileRemote.open);
+    await t.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 600)),
+    );
+    await t.pump();
+    expect(SmileRemote.open, isTrue);
+    await t.scrollUntilVisible(
+      find.text('쉐이드 (치아 색만)'),
+      120,
+      scrollable: find.byType(Scrollable).last,
+    );
+    expect(find.widgetWithText(ChoiceChip, '원래 색'), findsOneWidget);
+    expect(find.widgetWithText(ChoiceChip, 'A3'), findsOneWidget);
+    await t.scrollUntilVisible(
+      find.text('폭'),
+      80,
+      scrollable: find.byType(Scrollable).last,
+    );
+    expect(find.text('폭'), findsOneWidget);
+    // PC 명령
+    expect(SmileRemote.handle('libPick', '04'), isTrue);
+    expect(SmileRemote.handle('libShade', 'BL1'), isTrue);
+    expect(SmileRemote.handle('libWidth', 1.1), isTrue);
+    expect(
+      SmileRemote.handle('libPoint', {'i': 1, 'x': 0.36, 'y': 0.5}),
+      isTrue,
+    );
+    expect(SmileRemote.handle('libMove', {'dx': 0.0, 'dy': -0.01}), isTrue);
+    expect(SmileRemote.handle('libAi', false), isTrue);
+    expect(SmileRemote.handle('모르는명령', 1), isFalse);
+    await t.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 800)),
+    );
+    await t.pump();
+    expect(find.text('쉐이드 강도'), findsOneWidget); // BL1 고르면 강도 막대
+    expect(find.text('110%'), findsOneWidget);
+    await t.runAsync(() async {
+      SmileRemote.handle('libDone', null);
+      await Future<void>.delayed(const Duration(milliseconds: 2000));
+    });
+    await t.pumpAndSettle();
+    expect(got, isNotNull);
+    expect(got!.form, '스마일 난원형 · A1');
+    expect(got!.aiBlend, isFalse);
+    expect(SmileRemote.open, isFalse); // 닫히면 PC 조작도 끝
+    expect(t.takeException(), isNull);
+  });
+
   test('😁 두 점 맞춤: 라이브러리 기준점 a·b 가 환자 점 p·q 로, 길이는 기준선에 수직으로만', () {
     final m = Matrix4Lite.identity();
     m.storage.setAll(

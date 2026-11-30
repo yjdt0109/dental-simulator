@@ -319,3 +319,69 @@ Future<ui.Image> decodeUi(Uint8List b) async {
   final c = await ui.instantiateImageCodec(b);
   return (await c.getNextFrame()).image;
 }
+
+// -----------------------------------------------------------------------------
+// 🎨 쉐이드 (치아 색만 바꾸기, 2026.11.27-o): 잇몸(붉은 곳)·입 안(어두운 곳)은 그대로
+// -----------------------------------------------------------------------------
+
+/// 라이브러리용 쉐이드 (VITA 대략 색). null = 원래 색
+const kLibShades = <(String, int, int, int)>[
+  ('BL1', 246, 244, 237),
+  ('BL2', 241, 238, 229),
+  ('A1', 236, 227, 206),
+  ('A2', 229, 214, 185),
+  ('A3', 220, 202, 168),
+  ('B1', 241, 235, 216),
+  ('B2', 233, 223, 193),
+];
+
+(int, int, int)? libShadeRgb(String? id) {
+  for (final s in kLibShades) {
+    if (s.$1 == id) return (s.$2, s.$3, s.$4);
+  }
+  return null;
+}
+
+double _ss(double v, double a, double b) {
+  final t = ((v - a) / (b - a)).clamp(0.0, 1.0);
+  return t * t * (3 - 2 * t);
+}
+
+/// 치아다움 (0~1): 밝고, 색이 옅고, 붉지 않음
+double toothWeight(int r, int g, int b) {
+  final lum = 0.3 * r + 0.59 * g + 0.11 * b;
+  final mx = math.max(r, math.max(g, b)), mn = math.min(r, math.min(g, b));
+  final sat = mx == 0 ? 0.0 : (mx - mn) / mx;
+  final red = r - (g + b) / 2;
+  return _ss(lum, 105, 155) *
+      (1 - _ss(sat, 0.22, 0.42)) *
+      (1 - _ss(red, 22, 48));
+}
+
+/// RGBA 바이트의 치아만 [target] 쉐이드 쪽으로 (강도 [k] 0~1). 치아 평균색과 목표색의 **차이를 더해서**
+/// 치아 안의 밝고 어두운 결(반사·반투명)은 그대로 살리고 밝은 곳이 하얗게 날아가지 않게 (2026.11.27-o)
+Uint8List recolorTeeth((Uint8List, (int, int, int), double) a) {
+  final (rgba, target, k) = a;
+  var sr = 0.0, sg = 0.0, sb = 0.0, sw = 0.0;
+  for (var i = 0; i + 3 < rgba.length; i += 4) {
+    final w = toothWeight(rgba[i], rgba[i + 1], rgba[i + 2]);
+    if (w < 0.5) continue;
+    sr += rgba[i] * w;
+    sg += rgba[i + 1] * w;
+    sb += rgba[i + 2] * w;
+    sw += w;
+  }
+  final out = Uint8List.fromList(rgba);
+  if (sw < 1) return out;
+  final dr = target.$1 - sr / sw,
+      dg = target.$2 - sg / sw,
+      db = target.$3 - sb / sw;
+  for (var i = 0; i + 3 < rgba.length; i += 4) {
+    final w = toothWeight(rgba[i], rgba[i + 1], rgba[i + 2]) * k;
+    if (w <= 0.001) continue;
+    out[i] = (rgba[i] + dr * w).round().clamp(0, 255);
+    out[i + 1] = (rgba[i + 1] + dg * w).round().clamp(0, 255);
+    out[i + 2] = (rgba[i + 2] + db * w).round().clamp(0, 255);
+  }
+  return out;
+}

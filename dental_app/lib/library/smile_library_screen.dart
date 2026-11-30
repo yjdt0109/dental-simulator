@@ -11,6 +11,7 @@ import 'package:image_picker/image_picker.dart';
 import '../app_theme.dart';
 import '../privacy/mouth_finder.dart';
 import 'library_screen.dart' show LibraryResult, debugLibraryLips;
+import '../cast/cast_service.dart';
 import 'smile_library.dart';
 
 // -----------------------------------------------------------------------------
@@ -38,7 +39,12 @@ class _SmileLibraryScreenState extends State<SmileLibraryScreen> {
   ui.Image? _img;
   List<Offset>? _lips;
   bool _clip = true, _ai = true, _busy = false;
-  double _opacity = 1, _length = 1;
+  double _opacity = 1, _length = 1, _width = 1;
+  String? _shade; // null = 원래 색
+  double _shadeK = 0.8;
+  ui.Image? _shown; // 쉐이드를 입힌 라이브러리 사진 (없으면 원래 사진)
+  String _shownKey = '';
+  int _recolorSeq = 0;
   List<SmileLib> _libs = kSmileLibs;
   SmileLib _lib = kSmileLibs.first;
   final Map<String, ui.Image> _libImg = {};
@@ -57,7 +63,9 @@ class _SmileLibraryScreenState extends State<SmileLibraryScreen> {
     _q = Offset(s.width * 0.58, s.height * 0.55);
     decodeImageFromList(widget.image).then((v) {
       if (mounted) setState(() => _img = v);
+      _publish();
     });
+    SmileRemote._live = this;
     _loadLib(_lib);
     _findLips();
     SmileLibStore.list().then((c) {
@@ -68,6 +76,11 @@ class _SmileLibraryScreenState extends State<SmileLibraryScreen> {
 
   @override
   void dispose() {
+    if (identical(SmileRemote._live, this)) SmileRemote._live = null;
+    SmileRemote.onClose?.call();
+    CastService.instance.put('libView', null); // PC 창 닫기
+    _pubTimer?.cancel();
+    _shown?.dispose();
     _img?.dispose();
     for (final i in _libImg.values) {
       i.dispose();
@@ -76,9 +89,16 @@ class _SmileLibraryScreenState extends State<SmileLibraryScreen> {
   }
 
   Future<void> _loadLib(SmileLib l) async {
-    if (_libImg.containsKey(l.id)) return;
+    if (_libImg.containsKey(l.id)) {
+      _recolor();
+      _publish();
+      return;
+    }
     final im = await decodeUi(await l.bytes());
-    if (mounted) setState(() => _libImg[l.id] = im);
+    if (!mounted) return;
+    setState(() => _libImg[l.id] = im);
+    _recolor();
+    _publish();
   }
 
   Future<void> _findLips() async {
@@ -160,17 +180,65 @@ class _SmileLibraryScreenState extends State<SmileLibraryScreen> {
     final li = _libImg[_lib.id];
     if (li == null) return null;
     final w = li.width.toDouble(), h = li.height.toDouble();
+    // 폭: 두 점의 가운데를 기준으로 좌우로만 넓히거나 좁힘
+    final mid = (_p + _q) / 2, half = (_q - _p) / 2 * _width;
     return smileMatrix(
       a: Offset(_lib.a.dx * w, _lib.a.dy * h),
       b: Offset(_lib.b.dx * w, _lib.b.dy * h),
-      p: _p,
-      q: _q,
+      p: mid - half,
+      q: mid + half,
       length: _length,
     );
   }
 
+  /// 쉐이드 입히기 (치아만, 따로 계산 → 바뀔 때마다)
+  Future<void> _recolor() async {
+    final li = _libImg[_lib.id];
+    final key = '${_lib.id}|$_shade|${_shadeK.toStringAsFixed(2)}';
+    if (li == null || key == _shownKey) return;
+    final seq = ++_recolorSeq;
+    final target = libShadeRgb(_shade);
+    if (target == null || _shadeK <= 0.01) {
+      setState(() {
+        _shown?.dispose();
+        _shown = null;
+        _shownKey = key;
+      });
+      _publish();
+      return;
+    }
+    final bd = await li.toByteData(format: ui.ImageByteFormat.rawRgba);
+    final out = await compute(recolorTeeth, (
+      bd!.buffer.asUint8List(),
+      target,
+      _shadeK,
+    ));
+    final c = Completer<ui.Image>();
+    ui.decodeImageFromPixels(
+      out,
+      li.width,
+      li.height,
+      ui.PixelFormat.rgba8888,
+      c.complete,
+    );
+    final im = await c.future;
+    if (!mounted || seq != _recolorSeq) {
+      im.dispose();
+      return;
+    }
+    setState(() {
+      _shown?.dispose();
+      _shown = im;
+      _shownKey = key;
+    });
+    _publish();
+  }
+
   void _paintLib(Canvas c, {double opacity = 1, bool onBlack = false}) {
-    final li = _libImg[_lib.id], m = _matrix();
+    final li = (_shown != null && _shownKey.startsWith('${_lib.id}|'))
+        ? _shown
+        : _libImg[_lib.id];
+    final m = _matrix();
     if (li == null || m == null) return;
     c.save();
     final clip = _clipPath();
@@ -242,6 +310,166 @@ class _SmileLibraryScreenState extends State<SmileLibraryScreen> {
             .showSnackBar(SnackBar(content: Text('합성하지 못했습니다 ($e)')));
       }
     }
+  }
+
+  // ---- 🖥 PC 에서 조작 (태블릿이 계산, PC 에는 입 주변 미리보기를 보냄) ----
+  Timer? _pubTimer;
+  bool _thumbsSent = false;
+
+  /// 지금 상태를 PC 로 (0.25초에 한 번만)
+  void _publish() {
+    if (!CastService.instance.connected) return;
+    _pubTimer?.cancel();
+    _pubTimer = Timer(const Duration(milliseconds: 250), _publishNow);
+  }
+
+  Rect _previewRect() {
+    final s = widget.imageSize;
+    final l = _lips;
+    Rect r;
+    if (l != null) {
+      var minX = 1.0, maxX = 0.0, minY = 1.0, maxY = 0.0;
+      for (final p in l) {
+        minX = math.min(minX, p.dx);
+        maxX = math.max(maxX, p.dx);
+        minY = math.min(minY, p.dy);
+        maxY = math.max(maxY, p.dy);
+      }
+      r = Rect.fromLTRB(
+        minX * s.width,
+        minY * s.height,
+        maxX * s.width,
+        maxY * s.height,
+      );
+    } else {
+      final mid = (_p + _q) / 2, d = (_q - _p).distance;
+      r = Rect.fromCenter(center: mid, width: d * 1.6, height: d * 0.8);
+    }
+    final w = math.max(r.width * 1.8, r.height * 2.6);
+    final big = Rect.fromCenter(center: r.center, width: w, height: w * 0.6);
+    return big.intersect(Offset.zero & s);
+  }
+
+  Future<void> _publishNow() async {
+    final im = _img;
+    if (!mounted || im == null) return;
+    final s = widget.imageSize;
+    if (!_thumbsSent) {
+      _thumbsSent = true;
+      final th = <String, String>{};
+      for (final l in _libs) {
+        try {
+          th[l.id] = await jpegBase64(
+            await l.bytes(),
+            maxSide: 200,
+            quality: 70,
+          );
+        } catch (_) {}
+      }
+      CastService.instance.put('libThumbs', th);
+    }
+    // 입 주변만 잘라 미리보기 (긴 변 960)
+    final cr = _previewRect();
+    final k = 960 / math.max(cr.width, cr.height);
+    final w = math.max(1, (cr.width * k).round()),
+        h = math.max(1, (cr.height * k).round());
+    final rec = ui.PictureRecorder();
+    final c = Canvas(rec);
+    c.scale(k);
+    c.translate(-cr.left, -cr.top);
+    c.drawImage(im, Offset.zero, Paint());
+    _paintLib(c, opacity: _opacity);
+    final out = await rec.endRecording().toImage(w, h);
+    final bd = await out.toByteData(format: ui.ImageByteFormat.png);
+    out.dispose();
+    if (!mounted) return;
+    final jpg = await jpegBase64(
+      bd!.buffer.asUint8List(),
+      maxSide: 960,
+      quality: 82,
+    );
+    if (!mounted) return;
+    List<double> n(Offset o) => [o.dx / s.width, o.dy / s.height];
+    CastService.instance.put('libView', {
+      'open': true,
+      'libs': [
+        for (final l in _libs) {'id': l.id, 'n': l.name},
+      ],
+      'cur': _lib.id,
+      'shades': [for (final x in kLibShades) x.$1],
+      'shade': _shade,
+      'shadeK': _shadeK,
+      'width': _width,
+      'length': _length,
+      'opacity': _opacity,
+      'ai': _ai,
+      'clip': _clip,
+      'lips': _lips != null,
+      'crop': [
+        cr.left / s.width,
+        cr.top / s.height,
+        cr.right / s.width,
+        cr.bottom / s.height,
+      ],
+      'p': n(_p),
+      'q': n(_q),
+      'img': jpg,
+      'busy': _busy,
+    });
+  }
+
+  /// PC 명령 → 이 화면 (처리했으면 true)
+  bool _remote(String t, Object? v) {
+    final s = widget.imageSize;
+    double? d(Object? x) => x is num ? x.toDouble() : null;
+    switch (t) {
+      case 'libPick':
+        final l = _libs.where((x) => x.id == v).firstOrNull;
+        if (l == null) return true;
+        setState(() => _lib = l);
+        _loadLib(l);
+      case 'libShade':
+        setState(
+          () => _shade = v is String && libShadeRgb(v) != null ? v : null,
+        );
+        _recolor();
+      case 'libShadeK':
+        if (d(v) != null) setState(() => _shadeK = d(v)!.clamp(0.0, 1.0));
+        _recolor();
+      case 'libWidth':
+        if (d(v) != null) setState(() => _width = d(v)!.clamp(0.8, 1.25));
+      case 'libLength':
+        if (d(v) != null) setState(() => _length = d(v)!.clamp(0.7, 1.4));
+      case 'libOpacity':
+        if (d(v) != null) setState(() => _opacity = d(v)!.clamp(0.2, 1.0));
+      case 'libAi':
+        setState(() => _ai = v == true);
+      case 'libClip':
+        if (_lips != null) setState(() => _clip = v == true);
+      case 'libPoint': // {i: 1 초록 / 2 파랑, x, y} (사진 전체 기준 0~1)
+        if (v is Map && d(v['x']) != null && d(v['y']) != null) {
+          final o = Offset(d(v['x'])! * s.width, d(v['y'])! * s.height);
+          setState(() => v['i'] == 2 ? _q = o : _p = o);
+        }
+      case 'libMove': // {dx, dy} (사진 전체 기준 0~1)
+        if (v is Map && d(v['dx']) != null && d(v['dy']) != null) {
+          final o = Offset(d(v['dx'])! * s.width, d(v['dy'])! * s.height);
+          setState(() {
+            _p += o;
+            _q += o;
+          });
+        }
+      case 'libDone':
+        _done();
+        return true;
+      case 'libCancel':
+        Navigator.of(context).maybePop();
+        return true;
+      default:
+        return false;
+    }
+    _publish();
+    return true;
   }
 
   // ---- 내 스마일 사진 추가 ----
@@ -347,6 +575,7 @@ class _SmileLibraryScreenState extends State<SmileLibraryScreen> {
 
   @override
   Widget build(BuildContext context) {
+    _publish(); // 화면이 바뀔 때마다 PC 미리보기도 (0.25초에 한 번)
     final s = widget.imageSize;
     final wide = MediaQuery.sizeOf(context).width >= 700;
     final viewer = LayoutBuilder(
@@ -637,6 +866,49 @@ class _SmileLibraryScreenState extends State<SmileLibraryScreen> {
         '기본 10장은 AI 로 만든 사진이에요 · 실제 완성 케이스 사진은 [＋ 케이스 사진] (길게 누르면 지우기)',
         style: TextStyle(fontSize: 11.5, color: AppColors.gray500),
       ),
+      const SizedBox(height: 8),
+      const Text('쉐이드 (치아 색만)', style: TextStyle(fontWeight: FontWeight.w800)),
+      const SizedBox(height: 4),
+      Wrap(
+        spacing: 6,
+        runSpacing: 6,
+        children: [
+          ChoiceChip(
+            label: const Text('원래 색'),
+            selected: _shade == null,
+            onSelected: (_) {
+              setState(() => _shade = null);
+              _recolor();
+            },
+          ),
+          for (final x in kLibShades)
+            ChoiceChip(
+              label: Text(x.$1),
+              avatar: CircleAvatar(
+                backgroundColor: Color.fromARGB(255, x.$2, x.$3, x.$4),
+                radius: 7,
+              ),
+              selected: _shade == x.$1,
+              onSelected: (_) {
+                setState(() => _shade = x.$1);
+                _recolor();
+              },
+            ),
+        ],
+      ),
+      if (_shade != null)
+        _slider('쉐이드 강도', _shadeK, 0.1, 1, (v) {
+          setState(() => _shadeK = v);
+          _recolor();
+        }, '${(_shadeK * 100).round()}%'),
+      _slider(
+        '폭',
+        _width,
+        0.8,
+        1.25,
+        (v) => setState(() => _width = v),
+        '${(_width * 100).round()}%',
+      ),
       _slider(
         '길이',
         _length,
@@ -842,4 +1114,14 @@ class _AnchorPickerState extends State<_AnchorPicker> {
       ],
     ),
   );
+}
+
+/// 🖥 PC 에서 스마일 라이브러리 화면 조작 (열려 있을 때만)
+class SmileRemote {
+  static _SmileLibraryScreenState? _live;
+  static void Function()? onClose;
+  static bool get open => _live != null;
+
+  /// PC 명령을 열린 화면에 넘김 (처리했으면 true)
+  static bool handle(String t, Object? v) => _live?._remote(t, v) ?? false;
 }

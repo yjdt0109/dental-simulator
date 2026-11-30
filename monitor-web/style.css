@@ -483,3 +483,23 @@ table.rank td { padding: 8px; border-top: 1px solid var(--line); }
 .adv[open] { display: grid; gap: 8px; }
 
 /* v3.42 목록 사진 → 원본 ①② */
+
+/* 😁 v3.48 스마일 라이브러리 (태블릿이 계산, PC 는 조작·미리보기) */
+.lib-btn { width: 100%; margin-top: 8px; font-weight: 800; }
+.lib-body { grid-template-columns: minmax(0, 1fr) 360px; align-items: start; }
+.lib-view { display: grid; gap: 8px; }
+.lib-stage { position: relative; background: #0d1622; border-radius: 12px; overflow: hidden; cursor: crosshair; }
+.lib-stage img { display: block; width: 100%; height: auto; min-height: 200px; }
+.lib-pt { position: absolute; width: 20px; height: 20px; margin: -10px 0 0 -10px; border-radius: 50%; border: 2.5px solid #fff; box-shadow: 0 1px 4px rgba(0,0,0,.6); pointer-events: none; }
+.lib-pt.g { background: #16C784; }
+.lib-pt.b { background: #1E6BFF; }
+.lib-pick { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; font-size: 13px; }
+.lib-move .btn { min-width: 34px; padding: 4px 8px; }
+.lib-side { display: grid; gap: 8px; font-size: 13px; }
+.lib-side h3 { margin: 6px 0 0; font-size: 14px; }
+.lib-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; max-height: 300px; overflow: auto; }
+.lib-grid button { border: 1.5px solid var(--line); border-radius: 8px; background: var(--surface); padding: 3px; cursor: pointer; font-size: 11px; display: grid; gap: 2px; }
+.lib-grid button.on { border-color: var(--blue); box-shadow: 0 0 0 2px var(--blue-soft); font-weight: 800; }
+.lib-grid img { width: 100%; aspect-ratio: 16 / 9; object-fit: cover; border-radius: 5px; background: #000; }
+.lib-sl { display: grid; grid-template-columns: 78px 1fr 44px; align-items: center; gap: 6px; }
+@media (max-width: 900px) { .lib-body { grid-template-columns: 1fr; } }
