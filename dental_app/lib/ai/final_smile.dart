@@ -51,6 +51,18 @@ const kLibraryBlendPrompt =
     'gentle shading on the teeth near the mouth corners, and blend the tooth edges naturally with the lips and gums. '
     'Same image size and framing. Photorealistic, no text.';
 
+/// 😁 스마일 라이브러리 → AI (2026.11.30-c): 라이브러리 합성은 '설계도'로만, AI 는 **원본 사진에서 출발**해 치아를 새로 그림
+/// (합성 사진을 다듬게 하면 붙인 티가 그대로 남았음)
+const kLibraryRefPrompt =
+    'The first image is the real patient photo. The second image is a smile-design mock-up made on the same photo: '
+    'library teeth were pasted in, so it looks fake and pasted-on. Edit the FIRST image: replace the patient\'s visible upper front teeth '
+    'with new teeth that follow the design of the mock-up (same tooth shapes and proportions, same width, same arrangement and midline, '
+    'same incisal edge line, similar shade), but rendered photorealistically as if they were the patient\'s own natural teeth '
+    'photographed in the first image: same lighting, color temperature, sharpness and grain as the first image, natural enamel texture '
+    'and translucency, slight natural variation between teeth, teeth getting darker toward the mouth corners, a soft shadow from the upper lip. '
+    'Do NOT copy the pasted, flat, overly white look of the mock-up. Keep the lips, face, skin, background and framing of the first image '
+    'exactly unchanged, and keep the lower teeth and the dark mouth interior natural. Same image size. Photorealistic, no text.';
+
 /// 2단계 지시문 만들기: 기본 문구 + (길이 유지) + (추가 요청, 한글 가능)
 String finalSmilePrompt({bool keepLength = true, String extra = ''}) {
   final b = StringBuffer(kFinalSmilePrompt);

@@ -3242,8 +3242,10 @@ class _SimulatorHomeScreenState extends State<SimulatorHomeScreen> {
     Uint8List comp,
     Uint8List mask, {
     List<Offset>? lips,
+    Uint8List? orig,
   }) async {
     final s = PipelineSettings.instance;
+    if (orig != null) return _libraryFromOrig(orig, comp, lips);
     final full = await AiService.decodePhoto(comp, maxSide: 6000);
     final cj = await AiService.photoJpeg(
       await AiService.decodePhoto(comp, maxSide: 2000),
@@ -3277,6 +3279,58 @@ class _SimulatorHomeScreenState extends State<SimulatorHomeScreen> {
     final m = img.decodePng(mask);
     if (m == null) throw const AiError('치아 윤곽을 읽지 못했습니다');
     return compute(blendInsideMask, (full, o, m));
+  }
+
+  /// 😁 스마일 라이브러리 + AI (2026.11.30-c): [orig] 원본 사진 + [comp] 라이브러리 배열(설계도) → AI 가 원본에서 치아를 새로 그림.
+  /// 입술 안만 AI 결과, 입술·얼굴은 원본 그대로 ([composeFinalSmile])
+  Future<Uint8List> _libraryFromOrig(
+    Uint8List orig,
+    Uint8List comp,
+    List<Offset>? lips,
+  ) async {
+    final s = PipelineSettings.instance;
+    final full = await AiService.decodePhoto(orig, maxSide: 6000);
+    final oj = await AiService.photoJpeg(
+      await AiService.decodePhoto(orig, maxSide: 2000),
+    );
+    final cj = await AiService.photoJpeg(
+      await AiService.decodePhoto(comp, maxSide: 2000),
+    );
+    final extra = [
+      (
+        label:
+            'Second image: the smile-design mock-up (design reference only).',
+        jpeg: cj,
+      ),
+    ];
+    Uint8List ai;
+    try {
+      ai = await AiService.instance.geminiImage(
+        model: s.nanoProModel,
+        prompt: kLibraryRefPrompt,
+        jpeg: oj,
+        extra: extra,
+      );
+    } on AiError {
+      try {
+        ai = await AiService.instance.geminiImage(
+          model: s.nanoModel,
+          prompt: kLibraryRefPrompt,
+          jpeg: oj,
+          extra: extra,
+        );
+      } on AiError {
+        if (!s.hasFal) rethrow;
+        ai = await FalNanoBananaEdit(s.falKey!)
+            .edit(jpegs: [oj, cj], prompt: kLibraryRefPrompt);
+      }
+    }
+    final o = img.decodeImage(ai);
+    if (o == null) throw const AiError('AI 결과를 읽지 못했습니다');
+    final fitted = await compute((a) => fitAiToSource(a.$1, a.$2), (full, o));
+    if (lips == null || lips.length < 3)
+      return img.encodeJpg(fitted, quality: 92);
+    return compute(composeFinalSmile, (full, fitted, lips));
   }
 
   Future<void> _openLiquify(PatientPhoto p) async {
