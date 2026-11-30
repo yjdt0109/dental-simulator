@@ -108,6 +108,46 @@ void main() {
     expect(out.getPixel(50, 40).r, greaterThan(235), reason: '윤곽 안은 AI');
   });
 
+  test('😁 AI 로 자연스럽게: 같은 자리에 치아를 그린 곳은 AI 질감(무늬) 그대로', () {
+    final comp = img.Image(width: 100, height: 100)
+      ..clear(img.ColorRgb8(40, 20, 20));
+    img.fillRect(
+      comp,
+      x1: 30,
+      y1: 20,
+      x2: 70,
+      y2: 70,
+      color: img.ColorRgb8(235, 235, 235),
+    );
+    final mask = img.Image(width: 100, height: 100, numChannels: 1);
+    img.fillRect(
+      mask,
+      x1: 30,
+      y1: 20,
+      x2: 70,
+      y2: 70,
+      color: img.ColorRgb8(255, 255, 255),
+    );
+    // AI: 같은 자리 치아, 줄무늬 질감(밝기 180/220 번갈아)
+    final ai = img.Image(width: 100, height: 100)
+      ..clear(img.ColorRgb8(40, 20, 20));
+    for (var y = 20; y <= 70; y++) {
+      final v = (y ~/ 4).isEven ? 180 : 220;
+      img.drawLine(
+        ai,
+        x1: 30,
+        y1: y,
+        x2: 70,
+        y2: y,
+        color: img.ColorRgb8(v, v - 5, v - 15),
+      );
+    }
+    final out = img.decodeJpg(blendInsideMask((comp, ai, mask)))!;
+    final a = out.getPixel(50, 40).r,
+        b = out.getPixel(50, 44).r; // 40→180줄, 44→220줄
+    expect((a - b).abs(), greaterThan(25), reason: 'AI 무늬가 살아 있음');
+  });
+
   test('📁 내 라이브러리 PNG: 파일 이름의 치아 번호, 투명 배경 잘라 맞춤, 투명 배경 없으면 안내', () {
     Uint8List tooth(int w, int h) {
       final im = img.Image(width: 100, height: 120, numChannels: 4);

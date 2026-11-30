@@ -40,12 +40,15 @@ const kFinalSmileKeepLength =
 /// 📐 6전치 라이브러리 합성 → AI 로 자연스럽게 (모양·위치·길이 유지, 조명·질감만)
 const kLibraryBlendPrompt =
     'This is a dental smile-design mock-up: idealized upper front teeth from a tooth library were placed on the patient photo. '
-    'Make it look like one real clinical photograph. Keep the exact shape, outline, size, length, width, position and '
+    'Right now the placed teeth look pasted-on, too uniform and artificial, like dentures. '
+    'Make them look like the patient\'s own natural teeth in one real photograph taken with the same camera. Keep the exact shape, outline, size, length, width, position and '
     'arrangement of every placed tooth (do not redesign the teeth, do NOT make any tooth longer or shorter, keep the incisal edges exactly where they are), '
     'keep the lips, gums, face, background and framing unchanged. '
     'Only add realistic enamel texture, translucency at the incisal edges, natural surface reflections, the soft shadows '
     'of the lips and the mouth interior, and match the lighting, color temperature and photo grain of the photo. '
-    'Blend the tooth edges naturally with the gums. Photorealistic, no text.';
+    'Add subtle natural variation between teeth (slightly darker and warmer cervical areas, slightly darker lateral incisors and canines further back in the mouth), '
+    'gentle shading on the teeth near the mouth corners, and blend the tooth edges naturally with the lips and gums. '
+    'Same image size and framing. Photorealistic, no text.';
 
 /// 2단계 지시문 만들기: 기본 문구 + (길이 유지) + (추가 요청, 한글 가능)
 String finalSmilePrompt({bool keepLength = true, String extra = ''}) {
@@ -247,7 +250,8 @@ img.Image fitAiToSource(img.Image src, img.Image ai) {
   return alignAiToSource(src, a).image;
 }
 
-/// 📐😁 라이브러리 + AI: AI 결과를 합성 사진에 맞춘 뒤 [mask](흰색 = 라이브러리 치아) 안에서만, 색·조명만 옮김
+/// 📐😁 라이브러리 + AI: AI 결과를 합성 사진에 맞춘 뒤 [mask](흰색 = 라이브러리 치아) 안에서만 씀.
+/// AI 가 배열과 같은 모양으로 그린 곳은 AI 픽셀(진짜 사진 같은 질감), 모양이 달라진 곳은 색·조명만 (2026.11.30-a)
 Uint8List blendInsideMask((img.Image, img.Image, img.Image) a) {
   final (comp, ai0, mask0) = a;
   final ai = fitAiToSource(comp, ai0);
@@ -278,19 +282,38 @@ Uint8List blendInsideMask((img.Image, img.Image, img.Image) a) {
   final out = comp.clone();
   int clampD(num d) =>
       d.clamp(-30, 30).round(); // 너무 크게 바뀌는 곳(= AI 가 모양을 바꾼 곳)은 조금만
+  // 🦷 치아 같은 정도 (밝고 무채색 = 1, 어둡거나 붉음 = 0)
+  double tooth(num r, num g, num b) {
+    final l = 0.3 * r + 0.59 * g + 0.11 * b;
+    final mx = math.max(r, math.max(g, b)), mn = math.min(r, math.min(g, b));
+    final sat = mx == 0 ? 0.0 : (mx - mn) / mx;
+    final tl = ((l - 85) / 50).clamp(0.0, 1.0);
+    final ts = ((0.45 - sat) / 0.15).clamp(0.0, 1.0);
+    return tl * ts;
+  }
+
   for (var y = 0; y < comp.height; y++) {
     for (var x = 0; x < comp.width; x++) {
       if (mask.getPixel(x, y).r < 128) continue;
       final m = math.min(1.0, soft.getPixel(x, y).r / 255.0 * 1.6);
       final c = comp.getPixel(x, y),
           p = la.getPixel(x, y),
-          q = lc.getPixel(x, y);
+          q = lc.getPixel(x, y),
+          a = ai.getPixel(x, y);
+      // ① 색·조명만 옮긴 값 (모양은 배열 그대로)
+      final r0 = c.r + clampD(p.r - q.r) * m,
+          g0 = c.g + clampD(p.g - q.g) * m,
+          b0 = c.b + clampD(p.b - q.b) * m;
+      // ② AI 가 같은 자리에 치아를 그렸으면(배열과 모양이 맞으면) AI 픽셀 그대로 → 질감·투명감·그늘
+      //    AI 가 치아를 짧게/다르게 그린 곳(배열은 치아, AI 는 어두움)은 ① 을 씀 → 길이·윤곽은 배열 그대로
+      final agree = 1 - (tooth(c.r, c.g, c.b) - tooth(a.r, a.g, a.b)).abs();
+      final w = m * agree * agree;
       out.setPixelRgb(
         x,
         y,
-        (c.r + clampD(p.r - q.r) * m).round().clamp(0, 255),
-        (c.g + clampD(p.g - q.g) * m).round().clamp(0, 255),
-        (c.b + clampD(p.b - q.b) * m).round().clamp(0, 255),
+        (r0 * (1 - w) + a.r * w).round().clamp(0, 255),
+        (g0 * (1 - w) + a.g * w).round().clamp(0, 255),
+        (b0 * (1 - w) + a.b * w).round().clamp(0, 255),
       );
     }
   }

@@ -1600,6 +1600,7 @@ function renderLib(thumbsOnly) {
   $('#libFit').hidden = !v.fit; $('#libFit').textContent = v.fit || '';
   $('#libClip').checked = !!v.clip; $('#libClip').disabled = !v.lips;
   $('#libAi').checked = !!v.ai;
+  $('#libReal').checked = v.real !== false;
   $('#libDone').disabled = !!v.busy;
   if (v.img) $('#libImg').src = 'data:image/jpeg;base64,' + v.img;
   // 점 (사진 전체 0~1 → 미리보기 안 위치)
@@ -1625,6 +1626,7 @@ for (const [id, c] of [['libShadeK', 'libShadeK'], ['libWidth', 'libWidth'], ['l
 $('#libClip').addEventListener('change', (e) => cmd('libClip', e.target.checked));
 $('#libGums').addEventListener('change', (e) => cmd('libGums', e.target.checked));
 $('#libAi').addEventListener('change', (e) => cmd('libAi', e.target.checked));
+$('#libReal').addEventListener('change', (e) => cmd('libReal', e.target.checked));
 $('#libDone').addEventListener('click', () => { cmd('libDone'); $('#libDone').disabled = true; });
 $('#libCancel').addEventListener('click', () => { cmd('libCancel'); $('#libOv').hidden = true; });
 // 마우스: 점을 잡고 끌면 그 점만, 다른 곳을 끌면 전체 이동, 짧게 누르면 고른 점(🟢/🔵)을 그 자리로 (v3.49)
