@@ -1721,7 +1721,21 @@ class _SimulatorHomeScreenState extends State<SimulatorHomeScreen> {
       String? aiNotice;
       var usedTag = ''; // 결과 이름 뒤에 붙일 엔진 표시 (비교용)
       NoPrepOutcome? noPrep; // 무삭제 라미네이트 검사 결과
-      if (useAi && _noPrep) {
+      // 🦷 미백만 → AI 없이 입 안 치아만 직접 밝힘 (얼굴·치아 모양 그대로, 2026.11.30-f)
+      final whiteOnly =
+          p.isUpload &&
+          c.tx.length == 1 &&
+          c.tx.contains('미백') &&
+          c.teeth.isNotEmpty;
+      if (whiteOnly) {
+        if (mounted) setState(() => _convertMsg = '미백: 입 안 치아만 밝히는 중…');
+        after = await _whitenLocal(p, c, shade);
+        if (after == null) {
+          _toast('입 안 치아를 찾지 못했습니다. 🪄 로 치아를 고르거나 점선 영역을 치아 위로 옮겨 주세요.');
+          return;
+        }
+        usedTag = '미백 (치아 색만)';
+      } else if (useAi && _noPrep) {
         // 🦷 무삭제 라미네이트: 절단선 확보 → 변환 → 픽셀 보호 → AI 검사 → 미달이면 다시 (최대 2회)
         if (!p.hasSam && _useGuide && p.lines.incisalLines.isEmpty) {
           await _autoIncisal(p, quiet: true);
@@ -1769,6 +1783,7 @@ class _SimulatorHomeScreenState extends State<SimulatorHomeScreen> {
       // 🎯 치료 부위 밖은 원본으로 (🪄 치아 선택이 없을 때: '단독' 엔진이 소구치·아랫니까지 바꾸는 것 방지)
       final aOut = after;
       if (useAi &&
+          !whiteOnly &&
           aiFail == null &&
           aOut != null &&
           !p.hasSam &&
@@ -1793,6 +1808,7 @@ class _SimulatorHomeScreenState extends State<SimulatorHomeScreen> {
       // 🦷 미백만: AI 결과에서 색·밝기만 가져오고 치아 모양은 원본 그대로 (2026.11.30-d)
       final aW = after;
       if (useAi &&
+          !whiteOnly &&
           aiFail == null &&
           aW != null &&
           c.tx.length == 1 &&
@@ -3346,6 +3362,48 @@ class _SimulatorHomeScreenState extends State<SimulatorHomeScreen> {
     if (lips == null || lips.length < 3)
       return img.encodeJpg(fitted, quality: 92);
     return compute(composeFinalSmile, (full, fitted, lips));
+  }
+
+  /// 🦷 미백만: 입 안 윤곽(자동 → 얼굴 위치 → 점선 영역 순) 안의 치아를 셰이드 쪽으로
+  Future<Uint8List?> _whitenLocal(
+    PatientPhoto p,
+    Consult c,
+    Shade shade,
+  ) async {
+    var poly = await MouthFinder.lips(p.baseBytes);
+    if (poly == null) {
+      final f = await findFaceMarks(p.baseBytes);
+      if (f != null) {
+        final ipd = (f.eyeR - f.eyeL).distance;
+        final top = (f.nose.dy + (f.mouthL.dy + f.mouthR.dy) / 2) / 2;
+        final bot = math.max(
+          (f.mouthB?.dy ?? 0) + 0.02,
+          (f.mouthL.dy + f.mouthR.dy) / 2 + ipd * 0.35,
+        );
+        final l = math.min(f.mouthL.dx, f.mouthR.dx) - 0.02;
+        final rr = math.max(f.mouthL.dx, f.mouthR.dx) + 0.02;
+        poly = [
+          Offset(l, top),
+          Offset(rr, top),
+          Offset(rr, bot),
+          Offset(l, bot),
+        ];
+      }
+    }
+    if (poly == null) {
+      final r = p.roi;
+      poly = [r.topLeft, r.topRight, r.bottomRight, r.bottomLeft];
+    }
+    final up = c.teeth.any((t) => t ~/ 10 <= 2);
+    final lo = c.teeth.any((t) => t ~/ 10 >= 3);
+    return compute(whitenMouthJob, (
+      p.baseBytes,
+      poly,
+      shade.targetL,
+      shade.targetB,
+      c.strength / 100,
+      up && lo ? 0 : (up ? 1 : 2),
+    ));
   }
 
   Future<void> _openLiquify(PatientPhoto p) async {
