@@ -41,7 +41,8 @@ const kFinalSmileKeepLength =
 const kLibraryBlendPrompt =
     'This is a dental smile-design mock-up: idealized upper front teeth from a tooth library were placed on the patient photo. '
     'Right now the placed teeth look pasted-on, too uniform and artificial, like dentures. '
-    'Make them look like the patient\'s own natural teeth in one real photograph taken with the same camera. Keep the exact shape, outline, size, length, width, position and '
+    'Re-render everything inside the mouth opening so it looks like the patient\'s own natural teeth in one real photograph taken with the same camera '
+    '(the lower teeth and the dark mouth interior too, consistent lighting). Keep the exact shape, outline, size, length, width, position and '
     'arrangement of every placed tooth (do not redesign the teeth, do NOT make any tooth longer or shorter, keep the incisal edges exactly where they are), '
     'keep the lips, gums, face, background and framing unchanged. '
     'Only add realistic enamel texture, translucency at the incisal edges, natural surface reflections, the soft shadows '

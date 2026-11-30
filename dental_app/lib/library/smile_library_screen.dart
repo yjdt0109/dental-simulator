@@ -540,7 +540,7 @@ class _SmileLibraryScreenState extends State<SmileLibraryScreen> {
         image: jpg,
         mask: mask,
         aiBlend: _ai,
-        lips: _clip ? _lips : null,
+        lips: _lips, // AI 다듬기 때 입술 안 전체를 AI 로 (입술 밖은 그대로)
         form: '스마일 ${_lib.name}',
       ));
     } catch (e) {

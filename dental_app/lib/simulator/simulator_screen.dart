@@ -3214,7 +3214,7 @@ class _SimulatorHomeScreenState extends State<SimulatorHomeScreen> {
     if (r.aiBlend) {
       setState(() => _libBusy = true);
       try {
-        out = await _libraryBlend(r.image, r.mask);
+        out = await _libraryBlend(r.image, r.mask, lips: smile ? r.lips : null);
         engine = '$engine + AI';
       } catch (e) {
         _toast('AI 로 다듬지 못해 라이브러리 합성 그대로 넣었어요 ($e)');
@@ -3236,7 +3236,13 @@ class _SimulatorHomeScreenState extends State<SimulatorHomeScreen> {
 
   /// 라이브러리 합성 → AI 로 조명·질감만 → **라이브러리 치아 윤곽(마스크) 안에서만** AI 결과를 씀
   /// (윤곽 밖은 합성 사진 그대로 → AI 가 치아를 길게 그려도 길이는 라이브러리 그대로, 2026.11.27-l)
-  Future<Uint8List> _libraryBlend(Uint8List comp, Uint8List mask) async {
+  /// 😁 [lips] 가 있으면(스마일 라이브러리) 입술 안 전체를 AI 결과로 (2026.11.30-b): 윤곽 안에서만 섞으면
+  /// 얼룩지고 붙인 티가 남아서. 입술 모양·두께는 [composeFinalSmile] 로 원본 그대로
+  Future<Uint8List> _libraryBlend(
+    Uint8List comp,
+    Uint8List mask, {
+    List<Offset>? lips,
+  }) async {
     final s = PipelineSettings.instance;
     final full = await AiService.decodePhoto(comp, maxSide: 6000);
     final cj = await AiService.photoJpeg(
@@ -3264,6 +3270,10 @@ class _SimulatorHomeScreenState extends State<SimulatorHomeScreen> {
     }
     final o = img.decodeImage(ai);
     if (o == null) throw const AiError('AI 결과를 읽지 못했습니다');
+    if (lips != null && lips.length >= 3) {
+      final fitted = await compute((a) => fitAiToSource(a.$1, a.$2), (full, o));
+      return compute(composeFinalSmile, (full, fitted, lips));
+    }
     final m = img.decodePng(mask);
     if (m == null) throw const AiError('치아 윤곽을 읽지 못했습니다');
     return compute(blendInsideMask, (full, o, m));
