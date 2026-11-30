@@ -54,6 +54,8 @@ class _SmileLibraryScreenState extends State<SmileLibraryScreen> {
   final Map<String, ui.Image> _libImg = {};
   final Map<String, ui.Image> _libNoGum = {}; // 잇몸 뺀 (치아만)
   late bool _gums = widget.gums;
+  bool _fitDone = false, _userMoved = false;
+  String _fitNote = '';
   late Offset _p, _q; // 환자 사진 위 기준점 (픽셀): 화면 왼쪽·오른쪽 견치 끝
   // 보기
   double _z = 1;
@@ -70,6 +72,7 @@ class _SmileLibraryScreenState extends State<SmileLibraryScreen> {
     decodeImageFromList(widget.image).then((v) {
       if (mounted) setState(() => _img = v);
       _publish();
+      _autoFit();
     });
     SmileRemote._live = this;
     _loadLib(_lib);
@@ -94,10 +97,23 @@ class _SmileLibraryScreenState extends State<SmileLibraryScreen> {
     super.dispose();
   }
 
+  /// 스마일 고르기: 아직 손으로 옮기지 않았으면 그 사진에 맞춰 길이를 다시 자동으로
+  void _pickLib(SmileLib l) {
+    setState(() {
+      _lib = l;
+      if (!_userMoved) {
+        _fitDone = false;
+        _length = 1;
+      }
+    });
+    _loadLib(l);
+  }
+
   Future<void> _loadLib(SmileLib l) async {
     if (_libImg.containsKey(l.id)) {
       _recolor();
       _publish();
+      _autoFit();
       return;
     }
     final raw = await decodeUi(await l.bytes());
@@ -113,6 +129,7 @@ class _SmileLibraryScreenState extends State<SmileLibraryScreen> {
     setState(() => _libImg[l.id] = im);
     _recolor();
     _publish();
+    _autoFit();
   }
 
   Future<void> _findLips() async {
@@ -140,6 +157,86 @@ class _SmileLibraryScreenState extends State<SmileLibraryScreen> {
       _q = Offset((minX + w * 0.8) * s.width, (minY + h * 0.55) * s.height);
     });
     _zoomToMouth(Rect.fromLTRB(minX, minY, maxX, maxY));
+    _autoFit();
+  }
+
+  /// 🤖 처음 한 번: 잇몸이 안 보이는 사진이면 치아만, 중절치 끝이 아랫입술에 잘리지 않게 길이 줄이기
+  Future<void> _autoFit() async {
+    final im = _img, lips = _lips, li = _libImg[_lib.id];
+    if (_fitDone || _userMoved || im == null || lips == null || li == null)
+      return;
+    _fitDone = true;
+    final notes = <String>[];
+    // ① 잇몸이 보이는지
+    final bd = await im.toByteData(format: ui.ImageByteFormat.rawRgba);
+    final gr = await compute(gumRatio, (
+      bd!.buffer.asUint8List(),
+      im.width,
+      im.height,
+      lips,
+    ));
+    if (!mounted) return;
+    final gums = gr >= 0.10;
+    if (gums != _gums) setState(() => _gums = gums);
+    notes.add(gums ? '잇몸이 보이는 사진 → 잇몸 넣기' : '잇몸이 안 보이는 사진 → 치아만');
+    await _recolor();
+    // ② 길이: 라이브러리 중절치 끝을 환자 원래 윗니 절단끝(+입 높이 5%)에 맞춤.
+    //    못 찾으면 아랫입술 안쪽선보다 입 높이 8% 위까지 (넘으면 줄임) — 아랫입술에 잘리지 않게
+    final lb = await li.toByteData(format: ui.ImageByteFormat.rawRgba);
+    final iy = await compute(incisalY, (
+      lb!.buffer.asUint8List(),
+      li.width,
+      li.height,
+    ));
+    if (!mounted || iy < 0) return;
+    final s = widget.imageSize;
+    var minY = 1.0, maxY = 0.0;
+    var lowAtMid = 0.0;
+    final midX = ((_p.dx + _q.dx) / 2) / s.width;
+    for (final p in lips) {
+      minY = math.min(minY, p.dy);
+      maxY = math.max(maxY, p.dy);
+      if ((p.dx - midX).abs() < 0.06 && p.dy > lowAtMid) lowAtMid = p.dy;
+    }
+    if (lowAtMid <= 0) lowAtMid = maxY;
+    final openH = maxY - minY;
+    final edge = await compute(upperIncisalEdge, (
+      bd.buffer.asUint8List(),
+      im.width,
+      im.height,
+      lips,
+      midX,
+    ));
+    if (!mounted) return;
+    final limit = (lowAtMid - openH * 0.08) * s.height;
+    final target = edge > 0
+        ? math.min(limit, (edge + openH * 0.05) * s.height)
+        : limit;
+    final anchorLibY = (_lib.a.dy + _lib.b.dy) / 2 * li.height;
+    final dLib = iy - anchorLibY;
+    final libDist = ((_lib.b - _lib.a).dx * li.width).abs();
+    final sc = (_q - _p).distance / math.max(1, libDist) * _width;
+    final anchorY = (_p.dy + _q.dy) / 2;
+    if (dLib > 0) {
+      if (edge > 0) {
+        // 원래 윗니 끝을 찾음 → 길이는 그대로, 라이브러리를 위아래로 옮겨 중절치 끝을 거기에 (잇몸 쪽은 윗입술 밑으로)
+        final dy = (target - dLib * sc * _length) - anchorY;
+        if (dy.abs() > 1) {
+          setState(() {
+            _p = _p.translate(0, dy);
+            _q = _q.translate(0, dy);
+          });
+        }
+        notes.add('원래 윗니 끝 높이에 맞춤');
+      } else if (anchorY + dLib * sc * _length > limit) {
+        // 못 찾음 → 아랫입술에 잘리지 않게 길이 줄이기
+        final len = ((limit - anchorY) / (dLib * sc)).clamp(0.7, 1.0);
+        setState(() => _length = len);
+        notes.add('아랫입술에 잘리지 않게 길이 ${(len * 100).round()}%');
+      }
+    }
+    if (mounted) setState(() => _fitNote = '🤖 자동: ${notes.join(' · ')}');
+    _publish();
   }
 
   // ---- 보기 ----
@@ -474,8 +571,7 @@ class _SmileLibraryScreenState extends State<SmileLibraryScreen> {
       case 'libPick':
         final l = _libs.where((x) => x.id == v).firstOrNull;
         if (l == null) return true;
-        setState(() => _lib = l);
-        _loadLib(l);
+        _pickLib(l);
       case 'libShade':
         setState(
           () => _shade = v is String && libShadeRgb(v) != null ? v : null,
@@ -498,11 +594,13 @@ class _SmileLibraryScreenState extends State<SmileLibraryScreen> {
       case 'libClip':
         if (_lips != null) setState(() => _clip = v == true);
       case 'libPoint': // {i: 1 초록 / 2 파랑, x, y} (사진 전체 기준 0~1)
+        _userMoved = true;
         if (v is Map && d(v['x']) != null && d(v['y']) != null) {
           final o = Offset(d(v['x'])! * s.width, d(v['y'])! * s.height);
           setState(() => v['i'] == 2 ? _q = o : _p = o);
         }
       case 'libMove': // {dx, dy} (사진 전체 기준 0~1)
+        _userMoved = true;
         if (v is Map && d(v['dx']) != null && d(v['dy']) != null) {
           final o = Offset(d(v['dx'])! * s.width, d(v['dy'])! * s.height);
           setState(() {
@@ -616,6 +714,7 @@ class _SmileLibraryScreenState extends State<SmileLibraryScreen> {
       });
       return;
     }
+    _userMoved = true;
     final dl = (d.localFocalPoint - (_last ?? d.localFocalPoint)) / (_k * _z);
     _last = d.localFocalPoint;
     setState(() {
@@ -840,8 +939,7 @@ class _SmileLibraryScreenState extends State<SmileLibraryScreen> {
             InkWell(
               key: ValueKey('smile_${l.id}'),
               onTap: () {
-                setState(() => _lib = l);
-                _loadLib(l);
+                _pickLib(l);
               },
               onLongPress: l.custom ? () => _delete(l) : null,
               borderRadius: BorderRadius.circular(10),
@@ -952,6 +1050,18 @@ class _SmileLibraryScreenState extends State<SmileLibraryScreen> {
           setState(() => _shadeK = v);
           _recolor();
         }, '${(_shadeK * 100).round()}%'),
+      if (_fitNote.isNotEmpty)
+        Padding(
+          padding: const EdgeInsets.only(top: 6),
+          child: Text(
+            _fitNote,
+            style: const TextStyle(
+              fontSize: 12,
+              color: AppColors.blueDeep,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+        ),
       _slider(
         '폭',
         _width,

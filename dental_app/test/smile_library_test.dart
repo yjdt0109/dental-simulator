@@ -46,6 +46,68 @@ Future<void> waitFor(
 }
 
 void main() {
+  test('🤖 자동 맞춤: 잇몸 비율(채도로 구분, 누런 치아도 치아) · 원래 윗니 절단끝 찾기', () {
+    // 입술 안: 위 40% 누런 윗니(140,122,108) · 그 아래 그늘 줄 · 아랫니(170,145,125) — 잇몸 없음
+    const w = 200, h = 200;
+    final im = img.Image(width: w, height: h, numChannels: 4)
+      ..clear(img.ColorRgba8(210, 170, 150, 255));
+    img.fillRect(
+      im,
+      x1: 40,
+      y1: 60,
+      x2: 160,
+      y2: 140,
+      color: img.ColorRgba8(150, 75, 78, 255),
+    ); // 입술
+    img.fillRect(
+      im,
+      x1: 50,
+      y1: 70,
+      x2: 150,
+      y2: 100,
+      color: img.ColorRgba8(140, 122, 108, 255),
+    ); // 윗니
+    img.fillRect(
+      im,
+      x1: 50,
+      y1: 101,
+      x2: 150,
+      y2: 104,
+      color: img.ColorRgba8(70, 55, 50, 255),
+    ); // 그늘
+    img.fillRect(
+      im,
+      x1: 50,
+      y1: 105,
+      x2: 150,
+      y2: 130,
+      color: img.ColorRgba8(170, 145, 125, 255),
+    ); // 아랫니
+    const poly = [
+      Offset(0.25, 0.35),
+      Offset(0.75, 0.35),
+      Offset(0.75, 0.65),
+      Offset(0.25, 0.65),
+    ];
+    final rgba = im.getBytes(order: img.ChannelOrder.rgba);
+    expect(gumRatio((rgba, w, h, poly)), lessThan(0.1)); // 잇몸 없음 → 치아만
+    final e = upperIncisalEdge((rgba, w, h, poly, 0.5));
+    expect(e * h, closeTo(101, 3)); // 윗니 끝
+    // 잇몸이 보이는 사진: 위쪽에 진한 분홍 잇몸
+    img.fillRect(
+      im,
+      x1: 50,
+      y1: 70,
+      x2: 150,
+      y2: 84,
+      color: img.ColorRgba8(200, 95, 105, 255),
+    );
+    expect(
+      gumRatio((im.getBytes(order: img.ChannelOrder.rgba), w, h, poly)),
+      greaterThan(0.1),
+    );
+  });
+
   test('🦷 잇몸 빼고 치아만: 잇몸은 투명, 치아는 그대로, 작은 반사 점도 지움', () {
     // 왼쪽 반 치아, 오른쪽 반 잇몸 (+ 잇몸 위 작은 반사 점 하나)
     const w = 60, h = 40;

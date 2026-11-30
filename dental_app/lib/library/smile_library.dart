@@ -498,3 +498,116 @@ Uint8List removeGums((Uint8List, int, int) a) {
   }
   return out;
 }
+
+// -----------------------------------------------------------------------------
+// 🤖 자동 맞춤 (2026.11.27-t): 환자 사진에 잇몸이 보이는지 · 라이브러리 길이
+// -----------------------------------------------------------------------------
+
+bool _inPoly(double x, double y, List<Offset> poly) {
+  var inside = false;
+  for (var i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    final a = poly[i], b = poly[j];
+    if ((a.dy > y) != (b.dy > y) &&
+        x < (b.dx - a.dx) * (y - a.dy) / (b.dy - a.dy) + a.dx) {
+      inside = !inside;
+    }
+  }
+  return inside;
+}
+
+/// 환자 사진 입술 안쪽(0~1 다각형)에서 잇몸 색이 차지하는 비율 (치아+잇몸 중).
+/// 입술 경계에 걸린 입술 색을 빼려고 다각형을 위아래로 입 높이의 12% 만큼 줄여서 봄
+double gumRatio((Uint8List, int, int, List<Offset>) a) {
+  final (rgba, w, h, poly) = a;
+  var minY = 1.0, maxY = 0.0;
+  for (final p in poly) {
+    minY = math.min(minY, p.dy);
+    maxY = math.max(maxY, p.dy);
+  }
+  final shrink = (maxY - minY) * 0.12;
+  var gum = 0, tooth = 0;
+  final step = math.max(1, (w / 600).round());
+  for (var y = 0; y < h; y += step) {
+    final ny = y / h;
+    if (ny < minY || ny > maxY) continue;
+    for (var x = 0; x < w; x += step) {
+      final nx = x / w;
+      if (!_inPoly(nx, ny, poly) ||
+          !_inPoly(nx, ny - shrink, poly) ||
+          !_inPoly(nx, ny + shrink, poly)) {
+        continue;
+      }
+      final i = (y * w + x) * 4;
+      final r = rgba[i], g = rgba[i + 1], b = rgba[i + 2];
+      final lum = 0.3 * r + 0.59 * g + 0.11 * b;
+      final mx = math.max(r, math.max(g, b)), mn = math.min(r, math.min(g, b));
+      final sat = mx == 0 ? 0.0 : (mx - mn) / mx;
+      // 채도로 구분: 치아는 누렇거나 어두워도 색이 옅음(채도 < 0.34), 잇몸은 진한 분홍·빨강
+      if (sat < 0.34 && lum > 70) {
+        tooth++;
+      } else if (sat > 0.40 && r - (g + b) / 2 > 40 && lum > 50 && lum < 215) {
+        gum++;
+      }
+    }
+  }
+  return gum / math.max(1, gum + tooth);
+}
+
+/// 라이브러리 사진(투명 처리 뒤)의 가운데(중절치) 절단끝 높이 (픽셀). 못 찾으면 -1
+int incisalY((Uint8List, int, int) a) {
+  final (rgba, w, h) = a;
+  var best = -1;
+  for (var x = (w * 0.45).round(); x <= (w * 0.55).round(); x++) {
+    for (var y = h - 1; y >= 0; y--) {
+      if (rgba[(y * w + x) * 4 + 3] > 128) {
+        if (y > best) best = y;
+        break;
+      }
+    }
+  }
+  return best;
+}
+
+/// 환자 사진에서 윗니 절단끝 높이 찾기 (0~1). 입 가운데 세로 띠의 줄별 밝기를 위에서부터 보며,
+/// 밝은 치아를 지난 뒤 밝기가 뚝 떨어지는 첫 줄(윗니·아랫니 사이 그늘 또는 입 안) = 절단끝. 못 찾으면 -1
+double upperIncisalEdge((Uint8List, int, int, List<Offset>, double) a) {
+  final (rgba, w, h, poly, midX) = a;
+  var minY = 1.0, maxY = 0.0;
+  for (final p in poly) {
+    minY = math.min(minY, p.dy);
+    maxY = math.max(maxY, p.dy);
+  }
+  final y0 = (minY * h).floor(), y1 = (maxY * h).ceil();
+  final x0 = ((midX - 0.025) * w).round(), x1 = ((midX + 0.025) * w).round();
+  final rows = <double>[];
+  for (var y = y0; y <= y1; y++) {
+    var s = 0.0, n = 0;
+    for (var x = x0; x <= x1; x++) {
+      if (x < 0 || x >= w || y < 0 || y >= h) continue;
+      if (!_inPoly(x / w, y / h, poly)) continue;
+      final i = (y * w + x) * 4;
+      s += 0.3 * rgba[i] + 0.59 * rgba[i + 1] + 0.11 * rgba[i + 2];
+      n++;
+    }
+    rows.add(n == 0 ? -1 : s / n);
+  }
+  var peak = 0.0;
+  var sawTooth = false;
+  for (var i = 0; i < rows.length; i++) {
+    final l = rows[i];
+    if (l < 0) continue;
+    if (l > peak) peak = l;
+    if (l > 95) sawTooth = true; // 누렇고 어두운 치아도 (실제 사진에서 110~150)
+    if (sawTooth &&
+        i + 1 < rows.length &&
+        l < peak * 0.82 &&
+        rows[i + 1] >= 0 &&
+        rows[i + 1] < peak * 0.85) {
+      final y = (y0 + i) / h;
+      // 입 높이의 25~85% 안에서만 믿음
+      final t = (y - minY) / math.max(1e-6, maxY - minY);
+      return (t > 0.25 && t < 0.85) ? y : -1;
+    }
+  }
+  return -1;
+}
