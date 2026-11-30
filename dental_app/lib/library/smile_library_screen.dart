@@ -57,6 +57,8 @@ class _SmileLibraryScreenState extends State<SmileLibraryScreen> {
   final Map<String, ui.Image> _libNoGum = {}; // 잇몸 뺀 (치아만)
   late bool _gums = widget.gums;
   bool _fitDone = false, _userMoved = false;
+  bool _real = true; // 📷 사진 조명에 맞추기 (밝기·대비·색감·흐림·입꼬리 그늘)
+  ToothStats? _pat; // 환자 치아 밝기
   String _fitNote = '';
   late Offset _p, _q; // 환자 사진 위 기준점 (픽셀): 화면 왼쪽·오른쪽 견치 끝
   // 보기
@@ -155,8 +157,8 @@ class _SmileLibraryScreenState extends State<SmileLibraryScreen> {
     setState(() {
       _lips = poly;
       // 견치 끝 첫 자리: 입 폭의 20%·80%, 입 높이의 55%
-      _p = Offset((minX + w * 0.2) * s.width, (minY + h * 0.55) * s.height);
-      _q = Offset((minX + w * 0.8) * s.width, (minY + h * 0.55) * s.height);
+      _p = Offset((minX + w * 0.15) * s.width, (minY + h * 0.55) * s.height);
+      _q = Offset((minX + w * 0.85) * s.width, (minY + h * 0.55) * s.height);
     });
     _zoomToMouth(Rect.fromLTRB(minX, minY, maxX, maxY));
     _autoFit();
@@ -171,8 +173,15 @@ class _SmileLibraryScreenState extends State<SmileLibraryScreen> {
     final notes = <String>[];
     // ① 잇몸이 보이는지
     final bd = await im.toByteData(format: ui.ImageByteFormat.rawRgba);
-    final gr = await compute(gumRatio, (
+    _pat = await compute(patientTeethStats, (
       bd!.buffer.asUint8List(),
+      im.width,
+      im.height,
+      lips,
+    ));
+    if (!mounted) return;
+    final gr = await compute(gumRatio, (
+      bd.buffer.asUint8List(),
       im.width,
       im.height,
       lips,
@@ -357,11 +366,13 @@ class _SmileLibraryScreenState extends State<SmileLibraryScreen> {
     await _ensureNoGum();
     if (!mounted) return;
     final li = _base;
-    final key = '${_lib.id}|$_gums|$_shade|${_shadeK.toStringAsFixed(2)}';
+    final pat = _real ? _pat : null;
+    final key =
+        '${_lib.id}|$_gums|$_shade|${_shadeK.toStringAsFixed(2)}|${pat != null}';
     if (li == null || key == _shownKey) return;
     final seq = ++_recolorSeq;
     final target = libShadeRgb(_shade);
-    if (target == null || _shadeK <= 0.01) {
+    if ((target == null || _shadeK <= 0.01) && pat == null) {
       setState(() {
         _shown?.dispose();
         _shown = null;
@@ -371,11 +382,12 @@ class _SmileLibraryScreenState extends State<SmileLibraryScreen> {
       return;
     }
     final bd = await li.toByteData(format: ui.ImageByteFormat.rawRgba);
-    final out = await compute(recolorTeeth, (
-      bd!.buffer.asUint8List(),
-      target,
-      _shadeK,
-    ));
+    var out = bd!.buffer.asUint8List();
+    // 📷 먼저 환자 사진 조명에 맞추고(미백 15% 남김), 쉐이드를 고르면 그 위에 색
+    if (pat != null) out = await compute(toneMatch, (out, pat, 0.15));
+    if (target != null && _shadeK > 0.01) {
+      out = await compute(recolorTeeth, (out, target, _shadeK));
+    }
     final c = Completer<ui.Image>();
     ui.decodeImageFromPixels(
       out,
@@ -406,15 +418,80 @@ class _SmileLibraryScreenState extends State<SmileLibraryScreen> {
     c.save();
     final clip = _clipPath();
     if (clip != null) c.clipPath(clip);
+    final real = _real && !onBlack;
+    if (real) c.saveLayer(null, Paint());
+    c.save();
     c.transform(m);
+    // 환자 사진만큼 아주 살짝 흐리게 (사진 픽셀로 0.7 → 라이브러리 픽셀로 바꿔서)
+    final sc = m[0].abs() + m[1].abs();
+    final sigma = real ? (0.7 / math.max(0.02, sc)) : 0.0;
     c.drawImage(
       li,
       Offset.zero,
       Paint()
         ..filterQuality = FilterQuality.high
+        ..imageFilter = sigma > 0.05
+            ? ui.ImageFilter.blur(sigmaX: sigma, sigmaY: sigma)
+            : null
         ..color = Color.fromRGBO(0, 0, 0, onBlack ? 1 : opacity),
     );
     c.restore();
+    if (real) {
+      // 입꼬리 쪽(볼 그늘)·윗입술 아래 그늘 — 그려진 치아 위에만 (srcATop)
+      final b = _mouthRect();
+      if (b != null) {
+        c.drawRect(
+          b.inflate(4),
+          Paint()
+            ..blendMode = BlendMode.srcATop
+            ..shader = ui.Gradient.linear(
+              b.centerLeft,
+              b.centerRight,
+              const [
+                Color(0x8C000000),
+                Color(0x38000000),
+                Color(0x00000000),
+                Color(0x00000000),
+                Color(0x38000000),
+                Color(0x8C000000),
+              ],
+              const [0, 0.17, 0.34, 0.66, 0.83, 1],
+            ),
+        );
+        c.drawRect(
+          b.inflate(4),
+          Paint()
+            ..blendMode = BlendMode.srcATop
+            ..shader = ui.Gradient.linear(
+              b.topCenter,
+              Offset(b.center.dx, b.top + b.height * 0.3),
+              const [Color(0x59000000), Color(0x00000000)],
+            ),
+        );
+      }
+      c.restore();
+    }
+    c.restore();
+  }
+
+  /// 입술 안쪽 사각형 (사진 픽셀)
+  Rect? _mouthRect() {
+    final l = _lips;
+    if (l == null) return null;
+    final s = widget.imageSize;
+    var x0 = 1.0, x1 = 0.0, y0 = 1.0, y1 = 0.0;
+    for (final p in l) {
+      x0 = math.min(x0, p.dx);
+      x1 = math.max(x1, p.dx);
+      y0 = math.min(y0, p.dy);
+      y1 = math.max(y1, p.dy);
+    }
+    return Rect.fromLTRB(
+      x0 * s.width,
+      y0 * s.height,
+      x1 * s.width,
+      y1 * s.height,
+    );
   }
 
   Future<Uint8List> _render(bool mask) async {
@@ -567,6 +644,7 @@ class _SmileLibraryScreenState extends State<SmileLibraryScreen> {
       'opacity': _opacity,
       'ai': _ai,
       'gums': _gums,
+      'real': _real,
       'fit': _fitNote,
       'clip': _clip,
       'lips': _lips != null,
@@ -606,6 +684,9 @@ class _SmileLibraryScreenState extends State<SmileLibraryScreen> {
         if (d(v) != null) setState(() => _length = d(v)!.clamp(0.7, 1.4));
       case 'libOpacity':
         if (d(v) != null) setState(() => _opacity = d(v)!.clamp(0.2, 1.0));
+      case 'libReal':
+        setState(() => _real = v == true);
+        _recolor();
       case 'libGums':
         setState(() => _gums = v == true);
         _recolor();
@@ -1105,6 +1186,16 @@ class _SmileLibraryScreenState extends State<SmileLibraryScreen> {
         1,
         (v) => setState(() => _opacity = v),
         '${(_opacity * 100).round()}%',
+      ),
+      SwitchListTile(
+        contentPadding: EdgeInsets.zero,
+        value: _real,
+        onChanged: (v) {
+          setState(() => _real = v);
+          _recolor();
+        },
+        title: const Text('사진 조명에 맞추기 (자연스럽게)'),
+        subtitle: const Text('환자 사진의 밝기·대비·색감·선명도에 맞추고 입꼬리·윗입술 그늘을 넣어요'),
       ),
       SwitchListTile(
         contentPadding: EdgeInsets.zero,

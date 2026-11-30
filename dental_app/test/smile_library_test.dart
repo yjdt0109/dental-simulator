@@ -46,6 +46,43 @@ Future<void> waitFor(
 }
 
 void main() {
+  test('📷 사진 조명 맞추기: 환자 치아가 어두우면 라이브러리도 어둡게(미백 조금 남김)', () {
+    // 환자: 입술 안 전체가 누런 치아(150,135,115)
+    final pw = 40, ph = 40;
+    final pr = Uint8List(pw * ph * 4);
+    for (var i = 0; i < pw * ph; i++) {
+      pr[i * 4] = 150;
+      pr[i * 4 + 1] = 135;
+      pr[i * 4 + 2] = 115;
+      pr[i * 4 + 3] = 255;
+    }
+    final st = patientTeethStats((
+      pr,
+      pw,
+      ph,
+      const [
+        Offset(0.1, 0.1),
+        Offset(0.9, 0.1),
+        Offset(0.9, 0.9),
+        Offset(0.1, 0.9),
+      ],
+    ))!;
+    expect(st.lum, closeTo(138, 3));
+    // 라이브러리: 아주 흰 치아(245,245,248)
+    final lb = Uint8List(100 * 4);
+    for (var i = 0; i < 100; i++) {
+      lb[i * 4] = 245;
+      lb[i * 4 + 1] = 245;
+      lb[i * 4 + 2] = 248;
+      lb[i * 4 + 3] = 255;
+    }
+    final o = toneMatch((lb, st, 0.15));
+    final l = 0.3 * o[0] + 0.59 * o[1] + 0.11 * o[2];
+    expect(l, greaterThan(st.lum)); // 원래보다 조금 밝게(미백)
+    expect(l, lessThan(200)); // 하지만 스튜디오처럼 하얗지는 않게
+    expect(o[0], greaterThan(o[2])); // 환자처럼 약간 따뜻한 색
+  });
+
   test('🤖 자동 맞춤: 잇몸 비율(채도로 구분, 누런 치아도 치아) · 원래 윗니 절단끝 찾기', () {
     // 입술 안: 위 40% 누런 윗니(140,122,108) · 그 아래 그늘 줄 · 아랫니(170,145,125) — 잇몸 없음
     const w = 200, h = 200;

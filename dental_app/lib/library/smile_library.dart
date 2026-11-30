@@ -611,3 +611,92 @@ double upperIncisalEdge((Uint8List, int, int, List<Offset>, double) a) {
   }
   return -1;
 }
+
+// -----------------------------------------------------------------------------
+// 📷 사진 조명에 맞추기 (2026.11.27-w): 라이브러리(스튜디오 플래시 사진)를 환자 사진의 밝기·대비·색감에
+//   맞춰서 '붙인 티'를 줄임. 미백 느낌은 [whiten] 만큼 남김.
+// -----------------------------------------------------------------------------
+
+typedef ToothStats = ({double r, double g, double b, double lum, double sd});
+
+/// 환자 사진 입술 안 치아(채도 낮고 밝은 곳)의 평균색·밝기·밝기 퍼짐. 치아가 거의 없으면 null
+ToothStats? patientTeethStats((Uint8List, int, int, List<Offset>) a) {
+  final (rgba, w, h, poly) = a;
+  var minY = 1.0, maxY = 0.0;
+  for (final p in poly) {
+    minY = math.min(minY, p.dy);
+    maxY = math.max(maxY, p.dy);
+  }
+  var sr = 0.0, sg = 0.0, sb = 0.0, sl = 0.0, sl2 = 0.0;
+  var n = 0;
+  final step = math.max(1, (w / 600).round());
+  for (var y = (minY * h).floor(); y <= (maxY * h).ceil() && y < h; y += step) {
+    for (var x = 0; x < w; x += step) {
+      if (!_inPoly(x / w, y / h, poly)) continue;
+      final i = (y * w + x) * 4;
+      final r = rgba[i], g = rgba[i + 1], b = rgba[i + 2];
+      final lum = 0.3 * r + 0.59 * g + 0.11 * b;
+      final mx = math.max(r, math.max(g, b)), mn = math.min(r, math.min(g, b));
+      final sat = mx == 0 ? 0.0 : (mx - mn) / mx;
+      if (sat >= 0.34 || lum <= 70) continue;
+      sr += r;
+      sg += g;
+      sb += b;
+      sl += lum;
+      sl2 += lum * lum;
+      n++;
+    }
+  }
+  if (n < 30) return null;
+  final m = sl / n;
+  return (
+    r: sr / n,
+    g: sg / n,
+    b: sb / n,
+    lum: m,
+    sd: math.sqrt(math.max(0, sl2 / n - m * m)),
+  );
+}
+
+/// 라이브러리 RGBA 를 환자 사진 조명에 맞춤: 치아 밝기 평균 = 환자 치아 × (1+[whiten]) (최대 232),
+/// 밝기 퍼짐(대비) = 환자 쪽에 가깝게, 색감은 환자 쪽으로 60%. 잇몸 등 치아 아닌 곳은 밝기만 절반 맞춤
+Uint8List toneMatch((Uint8List, ToothStats, double) a) {
+  final (rgba, pat, whiten) = a;
+  var sl = 0.0, sl2 = 0.0, sr = 0.0, sg = 0.0, sb = 0.0, sw = 0.0;
+  for (var i = 0; i + 3 < rgba.length; i += 4) {
+    if (rgba[i + 3] < 128) continue;
+    final w = toothWeight(rgba[i], rgba[i + 1], rgba[i + 2]);
+    if (w < 0.5) continue;
+    final l = 0.3 * rgba[i] + 0.59 * rgba[i + 1] + 0.11 * rgba[i + 2];
+    sl += l * w;
+    sl2 += l * l * w;
+    sr += rgba[i] * w;
+    sg += rgba[i + 1] * w;
+    sb += rgba[i + 2] * w;
+    sw += w;
+  }
+  final out = Uint8List.fromList(rgba);
+  if (sw < 1) return out;
+  final mL = sl / sw, sdL = math.sqrt(math.max(1, sl2 / sw - mL * mL));
+  final tL = math.min(232.0, pat.lum * (1 + whiten) + 8);
+  final kC = (pat.sd / sdL).clamp(0.7, 1.1); // 대비
+  // 색감: 환자 치아 색 비율 쪽으로 60%
+  double ratio(double c, double l) => c / math.max(1, l);
+  final tr = 1 + (ratio(pat.r, pat.lum) / ratio(sr / sw, mL) - 1) * 0.6;
+  final tg = 1 + (ratio(pat.g, pat.lum) / ratio(sg / sw, mL) - 1) * 0.6;
+  final tb = 1 + (ratio(pat.b, pat.lum) / ratio(sb / sw, mL) - 1) * 0.6;
+  final gainOther = 1 + (tL / mL - 1) * 0.5;
+  for (var i = 0; i + 3 < rgba.length; i += 4) {
+    if (rgba[i + 3] == 0) continue;
+    final r = rgba[i], g = rgba[i + 1], b = rgba[i + 2];
+    final l = math.max(1.0, 0.3 * r + 0.59 * g + 0.11 * b);
+    final w = toothWeight(r, g, b);
+    final lt = (l - mL) * kC + tL; // 치아로 맞춘 밝기
+    final kT = lt / l;
+    final k = kT * w + gainOther * (1 - w);
+    out[i] = (r * k * (1 + (tr - 1) * w)).round().clamp(0, 255);
+    out[i + 1] = (g * k * (1 + (tg - 1) * w)).round().clamp(0, 255);
+    out[i + 2] = (b * k * (1 + (tb - 1) * w)).round().clamp(0, 255);
+  }
+  return out;
+}
