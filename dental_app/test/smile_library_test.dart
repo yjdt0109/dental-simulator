@@ -46,6 +46,34 @@ Future<void> waitFor(
 }
 
 void main() {
+  test('🦷 잇몸 빼고 치아만: 잇몸은 투명, 치아는 그대로, 작은 반사 점도 지움', () {
+    // 왼쪽 반 치아, 오른쪽 반 잇몸 (+ 잇몸 위 작은 반사 점 하나)
+    const w = 60, h = 40;
+    final im = img.Image(width: w, height: h, numChannels: 4);
+    img.fillRect(
+      im,
+      x1: 0,
+      y1: 0,
+      x2: 29,
+      y2: h - 1,
+      color: img.ColorRgba8(235, 228, 215, 255),
+    );
+    img.fillRect(
+      im,
+      x1: 30,
+      y1: 0,
+      x2: w - 1,
+      y2: h - 1,
+      color: img.ColorRgba8(205, 115, 125, 255),
+    );
+    im.setPixelRgba(48, 20, 240, 235, 225, 255); // 반사 점
+    final out = removeGums((im.getBytes(order: img.ChannelOrder.rgba), w, h));
+    int a(int x, int y) => out[(y * w + x) * 4 + 3];
+    expect(a(10, 20), greaterThan(245)); // 치아
+    expect(a(50, 10), 0); // 잇몸
+    expect(a(48, 20), lessThan(40)); // 작은 반사 점
+  });
+
   test('🕳 절단끝 아래 어두운 입 안은 투명 (환자 아랫니가 보이게), 치아 사이 틈·치아·잇몸은 그대로', () {
     const w = 120, h = 100;
     final im = img.Image(width: w, height: h, numChannels: 4)
@@ -176,6 +204,7 @@ void main() {
     );
     expect(SmileRemote.handle('libMove', {'dx': 0.0, 'dy': -0.01}), isTrue);
     expect(SmileRemote.handle('libAi', false), isTrue);
+    expect(SmileRemote.handle('libGums', false), isTrue);
     expect(SmileRemote.handle('모르는명령', 1), isFalse);
     await t.runAsync(
       () => Future<void>.delayed(const Duration(milliseconds: 3000)),

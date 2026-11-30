@@ -283,7 +283,7 @@ class _SimulatorHomeScreenState extends State<SimulatorHomeScreen> {
         'has': _eyeTarget(p)?.eyeOrig != null,
       },
       'smileRef': {
-        'has': p.smile != null,
+        'has': p.smile != null || _slot1Bytes(p) != null,
         'on': _smileRef,
         'auto': _autoMatch,
         'busy': _mBusy,
@@ -312,7 +312,8 @@ class _SimulatorHomeScreenState extends State<SimulatorHomeScreen> {
       ],
       'rz': _rz?.toJson(),
       'smile': {
-        'has': p.smile != null,
+        'has':
+            p.smile != null || _slot1Bytes(p) != null, // 원본 1 이 있으면 그걸 미소 사진으로
         'n':
             (p.smileSet?.sels.length ?? 0) + (p.smileSet?.auto == null ? 0 : 1),
         'undo': p.smileSet?.history.isNotEmpty ?? false,
@@ -2757,7 +2758,7 @@ class _SimulatorHomeScreenState extends State<SimulatorHomeScreen> {
         if (s2g != null) 's2': await jpegBase64(s2g, maxSide: 960, quality: 72),
       });
     }
-    final sm = p.smile;
+    final sm = p.smile ?? _slot1Bytes(p); // 원본 1 = 미소 사진
     if (sm == null) {
       CastService.instance.put('smileImg', null);
       return;
@@ -3000,8 +3001,17 @@ class _SimulatorHomeScreenState extends State<SimulatorHomeScreen> {
     _smilePublish(p);
   }
 
+  /// 미소 사진이 비어 있으면 [원본 1](미소) 사진을 미소 사진으로 (원본 2장 방식에서 정밀 매칭·미소 미리보기가 되게)
+  Future<void> _ensureSmile(PatientPhoto p) async {
+    if (p.smile != null) return;
+    final s1 = _slot1Bytes(p);
+    if (s1 != null) await setSmile(p, s1);
+  }
+
   Future<void> _matchRun(PatientPhoto p) async {
     _matchReset(p);
+    await _ensureSmile(p);
+    if (!mounted) return;
     final smile = p.smile, prosth = _mProsth;
     if (_mBusy) return;
     if (smile == null || prosth == null) {
@@ -3068,6 +3078,8 @@ class _SimulatorHomeScreenState extends State<SimulatorHomeScreen> {
 
   /// 😊 미소 미리보기 (변환 전에도 열림: 미소 사진·보철 사진 정밀 매칭)
   Future<void> _openSmile(PatientPhoto p) async {
+    await _ensureSmile(p);
+    if (!mounted) return;
     final after = _shownAfter(p);
     final n = p.compare.where((i) => i > 0).lastOrNull ?? p.results.length;
     await Navigator.of(context).push(
@@ -3133,7 +3145,11 @@ class _SimulatorHomeScreenState extends State<SimulatorHomeScreen> {
     final r = await Navigator.of(context).push<LibraryResult>(
       MaterialPageRoute(
         builder: (_) => smile
-            ? SmileLibraryScreen(image: base, imageSize: size)
+            ? SmileLibraryScreen(
+                image: base,
+                imageSize: size,
+                gums: p.slot != 1, // 원본 1(미소 사진)은 잇몸이 안 보이므로 치아만
+              )
             : LibraryScreen(image: base, imageSize: size, shade: _c.shade),
       ),
     );

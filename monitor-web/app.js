@@ -1407,6 +1407,7 @@ function renderLib(thumbsOnly) {
   libSet('libWidth', Math.round((v.width || 1) * 100), Math.round((v.width || 1) * 100) + '%');
   libSet('libLength', Math.round((v.length || 1) * 100), Math.round((v.length || 1) * 100) + '%');
   libSet('libOpacity', Math.round((v.opacity || 1) * 100), Math.round((v.opacity || 1) * 100) + '%');
+  $('#libGums').checked = v.gums !== false;
   $('#libClip').checked = !!v.clip; $('#libClip').disabled = !v.lips;
   $('#libAi').checked = !!v.ai;
   $('#libDone').disabled = !!v.busy;
@@ -1432,6 +1433,7 @@ for (const [id, c] of [['libShadeK', 'libShadeK'], ['libWidth', 'libWidth'], ['l
   });
 }
 $('#libClip').addEventListener('change', (e) => cmd('libClip', e.target.checked));
+$('#libGums').addEventListener('change', (e) => cmd('libGums', e.target.checked));
 $('#libAi').addEventListener('change', (e) => cmd('libAi', e.target.checked));
 $('#libDone').addEventListener('click', () => { cmd('libDone'); $('#libDone').disabled = true; });
 $('#libCancel').addEventListener('click', () => { cmd('libCancel'); $('#libOv').hidden = true; });

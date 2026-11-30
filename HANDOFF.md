@@ -4,9 +4,9 @@
 > "HANDOFF.md 읽고 이어서 작업해줘"라고 하면 됩니다. 답변은 항상 한글로.
 
 ## 1. 현재 버전
-- 태블릿 앱(안드로이드 APK, Flutter): **2026.11.27-p** (고정 열쇠 서명, analyze·test 184개·APK 빌드 확인) (`lib/cast/cast_service.dart`의 `appVersion`)
-- 상담 PC 모니터(웹, Netlify에 폴더째 끌어다 놓기): **v3.49** (`monitor-web/`)
-- 자동 테스트: 184개 모두 통과 (`flutter test`)
+- 태블릿 앱(안드로이드 APK, Flutter): **2026.11.27-q** (고정 열쇠 서명, analyze·test 185개·APK 빌드 확인) (`lib/cast/cast_service.dart`의 `appVersion`)
+- 상담 PC 모니터(웹, Netlify에 폴더째 끌어다 놓기): **v3.50** (`monitor-web/`)
+- 자동 테스트: 185개 모두 통과 (`flutter test`)
 
 ## 2. 구성
 - `dental_app/` — Flutter 앱 (lib, test, android, web)
@@ -69,7 +69,8 @@
    - 6전치 내 라이브러리(사진 치아)도 쉐이드: 사진마다 평균색(`meanOpaque`) → `shadeMatrix` 색 필터(GPU), '원래 색' + kShades + 강도
    - **PC**: 오른쪽 패널 [😁 스마일 라이브러리로 만들기](state `libOk`) → 명령 `libOpen` → 태블릿이 화면을 엶. 열려 있는 동안 태블릿이 `libView`(입 주변을 잘라 긴 변 960 미리보기 jpg + 상태 + crop 0~1 + p·q 0~1, 0.25초에 한 번)·`libThumbs`(한 번) 를 보냄 → PC 창 `#libOv`: 미리보기 클릭 = 🟢/🔵 점 (`libPoint {i,x,y}` 사진 전체 기준), ↑↓←→ 전체 이동(`libMove`), 스마일 고르기(`libPick`), 쉐이드(`libShade`), 강도·폭·길이·투명도(`libShadeK`·`libWidth`·`libLength`·`libOpacity`), 입술 안쪽·AI(`libClip`·`libAi`), 완성(`libDone`)·취소(`libCancel`). 태블릿 `SmileRemote.handle` 이 열린 화면에 넘김, 닫히면 `libView` null → PC 창 닫힘. Playwright 로 PC 창 확인
 43. **2026.11.27-p / PC v3.49 (사용자 피드백)**: ① 스마일 라이브러리의 **절단끝 아래 검은 입 안이 환자 아랫니를 가리던 것** → 라이브러리 사진을 불러올 때 `clearBelowTeeth`: 세로줄마다 위에서 치아·잇몸(밝은 곳)을 지나 어두운 곳이 높이의 3% 이상 이어지면 그 아래를 투명(경계 1.2% 부드럽게), 줄마다 찾은 높이는 옆 줄(폭 ±5%)의 가운데값으로 고름(치아 사이 틈 때문에 튀는 줄 방지), 치아 없는 가장자리 줄은 어두운 곳만 투명, 사진 맨 위 검은 띠도 투명 → 환자 원래 아랫니·입 안이 보임. 마스크(AI 범위)에서도 자동으로 빠짐. ② **PC 마우스로 끌기**: 미리보기에서 점을 잡고 끌면 그 점(`libPoint`), 빈 곳을 끌면 전체 이동(`libMove`, 0.06초 모아 보냄), 짧게 누르면 예전처럼 고른 점을 그 자리로
-44. **상담 PC**: 위 기능 대부분을 마우스로 (SAM, 기준점, 크기 조절, QA, 보관함, 기록, 미소)
+44. **2026.11.27-q / PC v3.50 (사용자 피드백)**: ① **미소 사진에 스마일 라이브러리를 쓰면 없던 잇몸이 생기던 것** → [잇몸도 넣기] 켜고 끄기(`SmileLibraryScreen.gums`, 원본 1(미소)을 바탕으로 열면 기본 끔). 끄면 `removeGums`(치아다움 낮은 곳 투명 + 흐림·문턱으로 잇몸 위 작은 반사 점 지움)로 만든 '치아만' 사진(`_libNoGum`)을 씀 → 잇몸은 원래 사진 그대로, 마스크도 치아만이라 AI 도 잇몸을 못 만듦. PC 체크 칸 `#libGums`, 명령 `libGums`, libView `gums`. ② **원본 1(미소)이 있는데 정밀 매칭이 '미소 사진(1번)을 올려 주세요'로 막히던 것** → `_ensureSmile`: p.smile 이 비어 있으면 `_slot1Bytes` 로 `setSmile` (정밀 매칭·미소 미리보기 열 때), PC state `smile.has`/`smileRef.has` 와 `smileImg` 도 원본 1 을 미소 사진으로 봄
+45. **상담 PC**: 위 기능 대부분을 마우스로 (SAM, 기준점, 크기 조절, QA, 보관함, 기록, 미소)
 
 ## 4. 마지막 대화에서 논의 중이던 것 (다음 할 일)
 - ③·② 넣음(2026.11.25-f) → 사용자 실제 테스트 결과 대기. 남은 제안: ④ 일반 라미네이트·크라운에도 원하는 절단선 지정, 경계 자동 검사(차이 크면 재시도)
@@ -95,7 +96,7 @@ flutter pub get
 flutter test
 flutter build apk --release   # build/app/outputs/flutter-apk/app-release.apk
 ```
-- PC 모니터: `monitor-web` 폴더를 Netlify에 그대로 올림 (사용자에게는 `monitor-web-v3.xx.zip` 으로 묶어 전달). 새 버전 만들 때 index.html의 버전(지금 3.49)을 올림
+- PC 모니터: `monitor-web` 폴더를 Netlify에 그대로 올림 (사용자에게는 `monitor-web-v3.xx.zip` 으로 묶어 전달). 새 버전 만들 때 index.html의 버전(지금 3.50)을 올림
 - 버전 올리기: `lib/cast/cast_service.dart`의 `appVersion` + PC `app.js` 안의 "2026.11.26-c 이상" 문구
 
 ## 6. 주요 파일

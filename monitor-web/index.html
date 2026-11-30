@@ -9,14 +9,14 @@
 <link rel="icon" href="icons/icon-192.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@500;600;700&family=Noto+Sans+KR:wght@400;500;700;800&display=swap">
-<link rel="stylesheet" href="style.css?v=3.49">
+<link rel="stylesheet" href="style.css?v=3.50">
 </head>
 <body>
 <header class="bar">
   <div class="logo" aria-hidden="true">
     <svg width="22" height="22" viewBox="0 0 100 100"><path d="M32 24C18 24 17 42 22 52C27 62 28 80 36 80C43 80 42 62 50 62C58 62 57 80 64 80C72 80 73 62 78 52C83 42 82 24 68 24C60 24 56 29 50 29C44 29 40 24 32 24Z" fill="none" stroke="#fff" stroke-width="6" stroke-linejoin="round"/><line x1="50" y1="14" x2="50" y2="88" stroke="#fff" stroke-width="5" stroke-linecap="round"/></svg>
   </div>
-  <div class="brand"><b>상담 모니터 <span class="ver">v3.49</span></b><small id="sub">B&amp;A 치과 시뮬레이터</small></div>
+  <div class="brand"><b>상담 모니터 <span class="ver">v3.50</span></b><small id="sub">B&amp;A 치과 시뮬레이터</small></div>
   <select id="roomName" aria-label="상담실 이름">
     <option>상담실 1</option><option>상담실 2</option><option>상담실 3</option><option>상담실 4</option><option>원장실</option><option>대기실 TV</option>
   </select>
@@ -445,7 +445,7 @@
 </div>
 
 <script src="qrcode.min.js"></script>
-<script type="module" src="app.js?v=3.49"></script>
+<script type="module" src="app.js?v=3.50"></script>
 <div class="toast" id="toast" hidden></div>
 <div class="overlay" id="camOv" hidden role="dialog" aria-modal="true" aria-labelledby="camTitle">
   <div class="ov-card">
@@ -507,6 +507,7 @@
         <label class="lib-sl">폭 <input type="range" id="libWidth" min="80" max="125" step="1"> <b id="libWidthV"></b></label>
         <label class="lib-sl">길이 <input type="range" id="libLength" min="70" max="140" step="1"> <b id="libLengthV"></b></label>
         <label class="lib-sl">투명도 <input type="range" id="libOpacity" min="20" max="100" step="5"> <b id="libOpacityV"></b></label>
+        <label><input type="checkbox" id="libGums"> 잇몸도 넣기 <small>(미소 사진처럼 잇몸이 안 보이면 끄기 → 치아만)</small></label>
         <label><input type="checkbox" id="libClip"> 입술 안쪽에만 보이게</label>
         <label><input type="checkbox" id="libAi"> 완성 후 AI 로 자연스럽게 (조명·색만)</label>
         <button type="button" class="convert" id="libDone">✓ 완성 (After 로 추가)</button>

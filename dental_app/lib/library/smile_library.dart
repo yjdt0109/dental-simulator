@@ -5,6 +5,7 @@ import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:flutter/services.dart';
+import 'package:image/image.dart' as img;
 import 'package:path_provider/path_provider.dart';
 
 // -----------------------------------------------------------------------------
@@ -472,6 +473,28 @@ Uint8List clearBelowTeeth((Uint8List, int, int) a) {
         if (_lumAt(src, i) < dark) out[i + 3] = 0;
       }
     }
+  }
+  return out;
+}
+
+/// 🦷 잇몸 빼고 치아만 (2026.11.27-q): 미소 사진처럼 잇몸이 안 보이는 환자에게 잇몸을 만들지 않게.
+/// 치아다움이 낮은 곳(잇몸·입술·어두운 곳)은 투명, 잇몸 위 작은 반사 점은 흐려서 지움, 치아 가장자리는 부드럽게
+Uint8List removeGums((Uint8List, int, int) a) {
+  final (rgba, w, h) = a;
+  final m = img.Image(width: w, height: h, numChannels: 1);
+  for (var i = 0, p = 0; i + 3 < rgba.length; i += 4, p++) {
+    if (rgba[i + 3] == 0) continue;
+    final t = _ss(toothWeight(rgba[i], rgba[i + 1], rgba[i + 2]), 0.15, 0.45);
+    m.setPixelR(p % w, p ~/ w, (255 * t).round());
+  }
+  // 작은 점은 흐리면 옅어져서 아래 문턱에서 사라짐 (치아처럼 큰 곳은 그대로)
+  final r = math.max(2, (w * 0.004).round());
+  final b = img.gaussianBlur(m, radius: r);
+  final out = Uint8List.fromList(rgba);
+  for (var i = 0, p = 0; i + 3 < rgba.length; i += 4, p++) {
+    final v = b.getPixel(p % w, p ~/ w).r / 255.0;
+    final keep = _ss(v, 0.35, 0.65) * (m.getPixel(p % w, p ~/ w).r / 255.0);
+    out[i + 3] = (rgba[i + 3] * keep).round();
   }
   return out;
 }

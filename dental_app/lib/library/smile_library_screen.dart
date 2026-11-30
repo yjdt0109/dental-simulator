@@ -28,9 +28,13 @@ class SmileLibraryScreen extends StatefulWidget {
     super.key,
     required this.image,
     required this.imageSize,
+    this.gums = true,
   });
   final Uint8List image;
   final Size imageSize;
+
+  /// 잇몸도 넣을지 (미소 사진처럼 잇몸이 안 보이는 사진이면 false 로 시작)
+  final bool gums;
   @override
   State<SmileLibraryScreen> createState() => _SmileLibraryScreenState();
 }
@@ -48,6 +52,8 @@ class _SmileLibraryScreenState extends State<SmileLibraryScreen> {
   List<SmileLib> _libs = kSmileLibs;
   SmileLib _lib = kSmileLibs.first;
   final Map<String, ui.Image> _libImg = {};
+  final Map<String, ui.Image> _libNoGum = {}; // 잇몸 뺀 (치아만)
+  late bool _gums = widget.gums;
   late Offset _p, _q; // 환자 사진 위 기준점 (픽셀): 화면 왼쪽·오른쪽 견치 끝
   // 보기
   double _z = 1;
@@ -82,7 +88,7 @@ class _SmileLibraryScreenState extends State<SmileLibraryScreen> {
     _pubTimer?.cancel();
     _shown?.dispose();
     _img?.dispose();
-    for (final i in _libImg.values) {
+    for (final i in [..._libImg.values, ..._libNoGum.values]) {
       i.dispose();
     }
     super.dispose();
@@ -200,9 +206,42 @@ class _SmileLibraryScreenState extends State<SmileLibraryScreen> {
   }
 
   /// 쉐이드 입히기 (치아만, 따로 계산 → 바뀔 때마다)
+  /// 지금 그릴 라이브러리 바탕 (잇몸 넣기 / 치아만)
+  ui.Image? get _base => _gums ? _libImg[_lib.id] : _libNoGum[_lib.id];
+
+  /// 치아만 사진 만들기 (처음 한 번)
+  Future<void> _ensureNoGum() async {
+    if (_gums || _libNoGum.containsKey(_lib.id)) return;
+    final src = _libImg[_lib.id];
+    if (src == null) return;
+    final id = _lib.id;
+    final bd = await src.toByteData(format: ui.ImageByteFormat.rawRgba);
+    final px = await compute(removeGums, (
+      bd!.buffer.asUint8List(),
+      src.width,
+      src.height,
+    ));
+    final c = Completer<ui.Image>();
+    ui.decodeImageFromPixels(
+      px,
+      src.width,
+      src.height,
+      ui.PixelFormat.rgba8888,
+      c.complete,
+    );
+    final im = await c.future;
+    if (!mounted) {
+      im.dispose();
+      return;
+    }
+    setState(() => _libNoGum[id] = im);
+  }
+
   Future<void> _recolor() async {
-    final li = _libImg[_lib.id];
-    final key = '${_lib.id}|$_shade|${_shadeK.toStringAsFixed(2)}';
+    await _ensureNoGum();
+    if (!mounted) return;
+    final li = _base;
+    final key = '${_lib.id}|$_gums|$_shade|${_shadeK.toStringAsFixed(2)}';
     if (li == null || key == _shownKey) return;
     final seq = ++_recolorSeq;
     final target = libShadeRgb(_shade);
@@ -243,9 +282,9 @@ class _SmileLibraryScreenState extends State<SmileLibraryScreen> {
   }
 
   void _paintLib(Canvas c, {double opacity = 1, bool onBlack = false}) {
-    final li = (_shown != null && _shownKey.startsWith('${_lib.id}|'))
+    final li = (_shown != null && _shownKey.startsWith('${_lib.id}|$_gums|'))
         ? _shown
-        : _libImg[_lib.id];
+        : _base;
     final m = _matrix();
     if (li == null || m == null) return;
     c.save();
@@ -411,6 +450,7 @@ class _SmileLibraryScreenState extends State<SmileLibraryScreen> {
       'length': _length,
       'opacity': _opacity,
       'ai': _ai,
+      'gums': _gums,
       'clip': _clip,
       'lips': _lips != null,
       'crop': [
@@ -450,6 +490,9 @@ class _SmileLibraryScreenState extends State<SmileLibraryScreen> {
         if (d(v) != null) setState(() => _length = d(v)!.clamp(0.7, 1.4));
       case 'libOpacity':
         if (d(v) != null) setState(() => _opacity = d(v)!.clamp(0.2, 1.0));
+      case 'libGums':
+        setState(() => _gums = v == true);
+        _recolor();
       case 'libAi':
         setState(() => _ai = v == true);
       case 'libClip':
@@ -932,6 +975,16 @@ class _SmileLibraryScreenState extends State<SmileLibraryScreen> {
         1,
         (v) => setState(() => _opacity = v),
         '${(_opacity * 100).round()}%',
+      ),
+      SwitchListTile(
+        contentPadding: EdgeInsets.zero,
+        value: _gums,
+        onChanged: (v) {
+          setState(() => _gums = v);
+          _recolor();
+        },
+        title: const Text('잇몸도 넣기'),
+        subtitle: const Text('미소 사진처럼 잇몸이 안 보이면 끄세요 (치아만 바뀌고 잇몸은 원래 사진 그대로)'),
       ),
       SwitchListTile(
         contentPadding: EdgeInsets.zero,
