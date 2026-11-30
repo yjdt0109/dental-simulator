@@ -94,7 +94,15 @@ class _SmileLibraryScreenState extends State<SmileLibraryScreen> {
       _publish();
       return;
     }
-    final im = await decodeUi(await l.bytes());
+    final raw = await decodeUi(await l.bytes());
+    // 절단끝 아래 어두운 입 안 → 투명 (환자 원래 아랫니가 보이게)
+    final bd = await raw.toByteData(format: ui.ImageByteFormat.rawRgba);
+    final w = raw.width, h = raw.height;
+    raw.dispose();
+    final px = await compute(clearBelowTeeth, (bd!.buffer.asUint8List(), w, h));
+    final c = Completer<ui.Image>();
+    ui.decodeImageFromPixels(px, w, h, ui.PixelFormat.rgba8888, c.complete);
+    final im = await c.future;
     if (!mounted) return;
     setState(() => _libImg[l.id] = im);
     _recolor();

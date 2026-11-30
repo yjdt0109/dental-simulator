@@ -488,7 +488,8 @@ table.rank td { padding: 8px; border-top: 1px solid var(--line); }
 .lib-btn { width: 100%; margin-top: 8px; font-weight: 800; }
 .lib-body { grid-template-columns: minmax(0, 1fr) 360px; align-items: start; }
 .lib-view { display: grid; gap: 8px; }
-.lib-stage { position: relative; background: #0d1622; border-radius: 12px; overflow: hidden; cursor: crosshair; }
+.lib-stage { position: relative; background: #0d1622; border-radius: 12px; overflow: hidden; cursor: crosshair; touch-action: none; user-select: none; }
+.lib-stage img { -webkit-user-drag: none; pointer-events: none; }
 .lib-stage img { display: block; width: 100%; height: auto; min-height: 200px; }
 .lib-pt { position: absolute; width: 20px; height: 20px; margin: -10px 0 0 -10px; border-radius: 50%; border: 2.5px solid #fff; box-shadow: 0 1px 4px rgba(0,0,0,.6); pointer-events: none; }
 .lib-pt.g { background: #16C784; }

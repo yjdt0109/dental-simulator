@@ -4,9 +4,9 @@
 > "HANDOFF.md 읽고 이어서 작업해줘"라고 하면 됩니다. 답변은 항상 한글로.
 
 ## 1. 현재 버전
-- 태블릿 앱(안드로이드 APK, Flutter): **2026.11.27-o** (고정 열쇠 서명, analyze·test 183개·APK 빌드 확인) (`lib/cast/cast_service.dart`의 `appVersion`)
-- 상담 PC 모니터(웹, Netlify에 폴더째 끌어다 놓기): **v3.48** (`monitor-web/`)
-- 자동 테스트: 183개 모두 통과 (`flutter test`)
+- 태블릿 앱(안드로이드 APK, Flutter): **2026.11.27-p** (고정 열쇠 서명, analyze·test 184개·APK 빌드 확인) (`lib/cast/cast_service.dart`의 `appVersion`)
+- 상담 PC 모니터(웹, Netlify에 폴더째 끌어다 놓기): **v3.49** (`monitor-web/`)
+- 자동 테스트: 184개 모두 통과 (`flutter test`)
 
 ## 2. 구성
 - `dental_app/` — Flutter 앱 (lib, test, android, web)
@@ -68,7 +68,8 @@
    - 스마일 라이브러리: **쉐이드 버튼**(원래 색 · `kLibShades` BL1 BL2 A1 A2 A3 B1 B2) + 쉐이드 강도 막대 — `recolorTeeth`: 치아다움(`toothWeight`: 밝고·색 옅고·붉지 않음)으로 치아만, 치아 평균색과 목표색의 **차이를 더함**(곱하면 BL1 에서 하얗게 날아갔음), 잇몸·입 안 그대로, compute 로 계산해 `_shown` 에 둠. **폭 막대**(0.8~1.25, 두 점 가운데 기준 좌우로만 — `_matrix` 에서 p·q 를 가운데에서 늘림/줄임)
    - 6전치 내 라이브러리(사진 치아)도 쉐이드: 사진마다 평균색(`meanOpaque`) → `shadeMatrix` 색 필터(GPU), '원래 색' + kShades + 강도
    - **PC**: 오른쪽 패널 [😁 스마일 라이브러리로 만들기](state `libOk`) → 명령 `libOpen` → 태블릿이 화면을 엶. 열려 있는 동안 태블릿이 `libView`(입 주변을 잘라 긴 변 960 미리보기 jpg + 상태 + crop 0~1 + p·q 0~1, 0.25초에 한 번)·`libThumbs`(한 번) 를 보냄 → PC 창 `#libOv`: 미리보기 클릭 = 🟢/🔵 점 (`libPoint {i,x,y}` 사진 전체 기준), ↑↓←→ 전체 이동(`libMove`), 스마일 고르기(`libPick`), 쉐이드(`libShade`), 강도·폭·길이·투명도(`libShadeK`·`libWidth`·`libLength`·`libOpacity`), 입술 안쪽·AI(`libClip`·`libAi`), 완성(`libDone`)·취소(`libCancel`). 태블릿 `SmileRemote.handle` 이 열린 화면에 넘김, 닫히면 `libView` null → PC 창 닫힘. Playwright 로 PC 창 확인
-43. **상담 PC**: 위 기능 대부분을 마우스로 (SAM, 기준점, 크기 조절, QA, 보관함, 기록, 미소)
+43. **2026.11.27-p / PC v3.49 (사용자 피드백)**: ① 스마일 라이브러리의 **절단끝 아래 검은 입 안이 환자 아랫니를 가리던 것** → 라이브러리 사진을 불러올 때 `clearBelowTeeth`: 세로줄마다 위에서 치아·잇몸(밝은 곳)을 지나 어두운 곳이 높이의 3% 이상 이어지면 그 아래를 투명(경계 1.2% 부드럽게), 줄마다 찾은 높이는 옆 줄(폭 ±5%)의 가운데값으로 고름(치아 사이 틈 때문에 튀는 줄 방지), 치아 없는 가장자리 줄은 어두운 곳만 투명, 사진 맨 위 검은 띠도 투명 → 환자 원래 아랫니·입 안이 보임. 마스크(AI 범위)에서도 자동으로 빠짐. ② **PC 마우스로 끌기**: 미리보기에서 점을 잡고 끌면 그 점(`libPoint`), 빈 곳을 끌면 전체 이동(`libMove`, 0.06초 모아 보냄), 짧게 누르면 예전처럼 고른 점을 그 자리로
+44. **상담 PC**: 위 기능 대부분을 마우스로 (SAM, 기준점, 크기 조절, QA, 보관함, 기록, 미소)
 
 ## 4. 마지막 대화에서 논의 중이던 것 (다음 할 일)
 - ③·② 넣음(2026.11.25-f) → 사용자 실제 테스트 결과 대기. 남은 제안: ④ 일반 라미네이트·크라운에도 원하는 절단선 지정, 경계 자동 검사(차이 크면 재시도)
@@ -94,7 +95,7 @@ flutter pub get
 flutter test
 flutter build apk --release   # build/app/outputs/flutter-apk/app-release.apk
 ```
-- PC 모니터: `monitor-web` 폴더를 Netlify에 그대로 올림 (사용자에게는 `monitor-web-v3.xx.zip` 으로 묶어 전달). 새 버전 만들 때 index.html의 버전(지금 3.48)을 올림
+- PC 모니터: `monitor-web` 폴더를 Netlify에 그대로 올림 (사용자에게는 `monitor-web-v3.xx.zip` 으로 묶어 전달). 새 버전 만들 때 index.html의 버전(지금 3.49)을 올림
 - 버전 올리기: `lib/cast/cast_service.dart`의 `appVersion` + PC `app.js` 안의 "2026.11.26-c 이상" 문구
 
 ## 6. 주요 파일

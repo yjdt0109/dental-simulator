@@ -385,3 +385,93 @@ Uint8List recolorTeeth((Uint8List, (int, int, int), double) a) {
   }
   return out;
 }
+
+// -----------------------------------------------------------------------------
+// 🕳 절단끝 아래 어두운 입 안을 투명하게 (2026.11.27-p): 환자의 원래 아랫니·입 안이 보이게.
+//   세로줄마다 위에서부터 내려가며 치아·잇몸(밝은 곳)을 지난 뒤 어두운 곳이 이어지면 그 아래는 모두 투명.
+//   치아 사이 어두운 틈(위아래가 밝은 곳에 막힌 곳)은 그대로. 밝은 곳이 없는 줄(가장자리)은 어두운 곳만 투명.
+// -----------------------------------------------------------------------------
+
+double _lumAt(Uint8List p, int i) =>
+    0.3 * p[i] + 0.59 * p[i + 1] + 0.11 * p[i + 2];
+
+/// RGBA → 절단끝 아래 어두운 곳의 알파를 0 으로 (경계 몇 픽셀은 부드럽게).
+/// 세로줄마다 찾은 높이를 옆 줄들의 가운데값으로 고르게 (치아 사이 어두운 틈 때문에 줄이 튀지 않게)
+Uint8List clearBelowTeeth((Uint8List, int, int) a) {
+  final (src, w, h) = a;
+  final out = Uint8List.fromList(src);
+  const dark = 55.0, bright = 95.0;
+  final run = math.max(3, (h * 0.03).round()); // 이만큼 어두운 곳이 이어지면 '입 안'
+  final feather = math.max(2, (h * 0.012).round());
+  final raw = List<int>.filled(w, -1);
+  for (var x = 0; x < w; x++) {
+    var seenBright = false, darkRun = 0;
+    for (var y = 0; y < h; y++) {
+      final l = _lumAt(src, (y * w + x) * 4);
+      if (l > bright) {
+        seenBright = true;
+        darkRun = 0;
+      } else if (l < dark) {
+        darkRun++;
+        if (seenBright && darkRun >= run) {
+          raw[x] = y - darkRun + 1;
+          break;
+        }
+      } else {
+        darkRun = 0;
+      }
+    }
+  }
+  // 옆 줄들의 가운데값 (튀는 줄 없애기)
+  final r = math.max(3, (w * 0.05).round());
+  final cut = List<int>.filled(w, -1);
+  for (var x = 0; x < w; x++) {
+    final v = <int>[
+      for (var i = math.max(0, x - r); i <= math.min(w - 1, x + r); i++)
+        if (raw[i] >= 0) raw[i],
+    ];
+    if (v.length >= 3) {
+      v.sort();
+      cut[x] = v[v.length ~/ 2];
+    }
+  }
+  // 치아를 못 찾은 줄(가장자리): 가까운 줄의 높이를 이어 씀 (사진 폭 10% 안), 아니면 어두운 곳만
+  final reach = (w * 0.10).round();
+  for (var x = 0; x < w; x++) {
+    if (cut[x] >= 0) continue;
+    for (var d = 1; d <= reach; d++) {
+      if (x - d >= 0 && cut[x - d] >= 0 && raw[x - d] >= 0) {
+        cut[x] = cut[x - d];
+        break;
+      }
+      if (x + d < w && cut[x + d] >= 0 && raw[x + d] >= 0) {
+        cut[x] = cut[x + d];
+        break;
+      }
+    }
+  }
+  for (var x = 0; x < w; x++) {
+    final c = cut[x];
+    if (c >= 0) {
+      for (var y = c; y < h; y++) {
+        final i = (y * w + x) * 4 + 3;
+        final t = (y - c) / feather;
+        out[i] = t >= 1 ? 0 : (src[i] * (1 - t)).round();
+      }
+    }
+    // 사진 맨 위에서부터 이어지는 검은 띠도 투명 (잇몸 위에 검게 보이지 않게)
+    for (var y = 0; y < h; y++) {
+      final i = (y * w + x) * 4;
+      if (_lumAt(src, i) >= dark) break;
+      out[i + 3] = 0;
+    }
+    if (raw[x] < 0) {
+      // 치아가 없는 줄 (가장자리 어두운 벽): 어두운 곳은 모두 투명
+      for (var y = 0; y < (c >= 0 ? c : h); y++) {
+        final i = (y * w + x) * 4;
+        if (_lumAt(src, i) < dark) out[i + 3] = 0;
+      }
+    }
+  }
+  return out;
+}

@@ -1414,6 +1414,7 @@ function renderLib(thumbsOnly) {
   // 점 (사진 전체 0~1 → 미리보기 안 위치)
   const c = v.crop || [0, 0, 1, 1];
   for (const [id, pt] of [['libP', v.p], ['libQ', v.q]]) {
+    if (libDrag) break; // 끄는 중에는 내 손 위치 그대로
     const el = $('#' + id);
     if (!pt) { el.hidden = true; continue; }
     const x = (pt[0] - c[0]) / (c[2] - c[0]), y = (pt[1] - c[1]) / (c[3] - c[1]);
@@ -1434,16 +1435,70 @@ $('#libClip').addEventListener('change', (e) => cmd('libClip', e.target.checked)
 $('#libAi').addEventListener('change', (e) => cmd('libAi', e.target.checked));
 $('#libDone').addEventListener('click', () => { cmd('libDone'); $('#libDone').disabled = true; });
 $('#libCancel').addEventListener('click', () => { cmd('libCancel'); $('#libOv').hidden = true; });
-$('#libStage').addEventListener('click', (e) => {
-  const v = libView; if (!v) return;
-  const r = $('#libImg').getBoundingClientRect(), c = v.crop || [0, 0, 1, 1];
-  const fx = (e.clientX - r.left) / r.width, fy = (e.clientY - r.top) / r.height;
+// 마우스: 점을 잡고 끌면 그 점만, 다른 곳을 끌면 전체 이동, 짧게 누르면 고른 점(🟢/🔵)을 그 자리로 (v3.49)
+let libDrag = null, libSendT = 0;
+function libFrac(e) {
+  const r = $('#libImg').getBoundingClientRect();
+  return { fx: (e.clientX - r.left) / r.width, fy: (e.clientY - r.top) / r.height, r };
+}
+function libToImg(fx, fy) { const c = (libView && libView.crop) || [0, 0, 1, 1]; return [c[0] + fx * (c[2] - c[0]), c[1] + fy * (c[3] - c[1])]; }
+function libDotAt(id, x, y) { // 사진 전체 0~1 → 화면 점 위치 (바로 보이게)
+  const c = (libView && libView.crop) || [0, 0, 1, 1], el = $('#' + id);
+  el.style.left = ((x - c[0]) / (c[2] - c[0]) * 100) + '%'; el.style.top = ((y - c[1]) / (c[3] - c[1]) * 100) + '%';
+}
+$('#libStage').addEventListener('pointerdown', (e) => {
+  const v = libView; if (!v || e.button !== 0) return;
+  const { fx, fy, r } = libFrac(e);
   if (fx < 0 || fx > 1 || fy < 0 || fy > 1) return;
-  const i = Number((document.querySelector('input[name=libPt]:checked') || {}).value || 1);
-  cmd('libPoint', { i, x: c[0] + fx * (c[2] - c[0]), y: c[1] + fy * (c[3] - c[1]) });
-  // 찍고 나면 다음 점으로
-  const next = document.querySelector(`input[name=libPt][value="${i === 1 ? 2 : 1}"]`); if (next) next.checked = true;
+  // 가까운 점 (화면에서 18px 안)
+  let hit = 0;
+  for (const [i, pt] of [[1, v.p], [2, v.q]]) {
+    if (!pt) continue;
+    const c = v.crop || [0, 0, 1, 1];
+    const px = r.left + (pt[0] - c[0]) / (c[2] - c[0]) * r.width, py = r.top + (pt[1] - c[1]) / (c[3] - c[1]) * r.height;
+    if (Math.hypot(px - e.clientX, py - e.clientY) < 18) hit = i;
+  }
+  libDrag = { hit, x0: e.clientX, y0: e.clientY, last: libToImg(fx, fy), moved: false, p: v.p && [...v.p], q: v.q && [...v.q] };
+  $('#libStage').setPointerCapture(e.pointerId);
+  e.preventDefault();
 });
+$('#libStage').addEventListener('pointermove', (e) => {
+  const d = libDrag; if (!d) return;
+  if (!d.moved && Math.hypot(e.clientX - d.x0, e.clientY - d.y0) < 4) return;
+  d.moved = true;
+  const { fx, fy } = libFrac(e);
+  const [ix, iy] = libToImg(Math.min(1, Math.max(0, fx)), Math.min(1, Math.max(0, fy)));
+  if (d.hit) {
+    const k = d.hit === 1 ? 'p' : 'q';
+    d[k] = [ix, iy]; libDotAt(d.hit === 1 ? 'libP' : 'libQ', ix, iy);
+    clearTimeout(libSendT); libSendT = setTimeout(() => cmd('libPoint', { i: d.hit, x: ix, y: iy }), 60);
+  } else {
+    const dx = ix - d.last[0], dy = iy - d.last[1];
+    d.last = [ix, iy];
+    if (d.p) { d.p = [d.p[0] + dx, d.p[1] + dy]; libDotAt('libP', d.p[0], d.p[1]); }
+    if (d.q) { d.q = [d.q[0] + dx, d.q[1] + dy]; libDotAt('libQ', d.q[0], d.q[1]); }
+    d.acc = [(d.acc ? d.acc[0] : 0) + dx, (d.acc ? d.acc[1] : 0) + dy];
+    clearTimeout(libSendT); libSendT = setTimeout(() => { if (d.acc) { cmd('libMove', { dx: d.acc[0], dy: d.acc[1] }); d.acc = null; } }, 60);
+  }
+});
+function libUp(e) {
+  const d = libDrag; libDrag = null; if (!d) return;
+  if (!d.moved) { // 짧게 누름: 고른 점을 그 자리로
+    const { fx, fy } = libFrac(e);
+    if (fx < 0 || fx > 1 || fy < 0 || fy > 1) return;
+    const i = Number((document.querySelector('input[name=libPt]:checked') || {}).value || 1);
+    const [x, y] = libToImg(fx, fy);
+    cmd('libPoint', { i, x, y });
+    libDotAt(i === 1 ? 'libP' : 'libQ', x, y);
+    const next = document.querySelector(`input[name=libPt][value="${i === 1 ? 2 : 1}"]`); if (next) next.checked = true;
+    return;
+  }
+  clearTimeout(libSendT);
+  if (d.hit) { const pt = d.hit === 1 ? d.p : d.q; cmd('libPoint', { i: d.hit, x: pt[0], y: pt[1] }); }
+  else if (d.acc) cmd('libMove', { dx: d.acc[0], dy: d.acc[1] });
+}
+$('#libStage').addEventListener('pointerup', libUp);
+$('#libStage').addEventListener('pointercancel', () => { libDrag = null; });
 document.querySelectorAll('[data-mv]').forEach((b) => b.addEventListener('click', () => {
   const v = libView; if (!v) return;
   const c = v.crop || [0, 0, 1, 1], [dx, dy] = b.dataset.mv.split(',').map(Number);

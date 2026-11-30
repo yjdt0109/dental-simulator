@@ -46,6 +46,40 @@ Future<void> waitFor(
 }
 
 void main() {
+  test('🕳 절단끝 아래 어두운 입 안은 투명 (환자 아랫니가 보이게), 치아 사이 틈·치아·잇몸은 그대로', () {
+    const w = 120, h = 100;
+    final im = img.Image(width: w, height: h, numChannels: 4)
+      ..clear(img.ColorRgba8(15, 8, 8, 255)); // 어두운 입 안
+    img.fillRect(
+      im,
+      x1: 0,
+      y1: 0,
+      x2: w - 1,
+      y2: 25,
+      color: img.ColorRgba8(215, 140, 145, 255),
+    ); // 잇몸
+    for (var x0 = 10; x0 < 110; x0 += 25) {
+      img.fillRect(
+        im,
+        x1: x0,
+        y1: 20,
+        x2: x0 + 20,
+        y2: 60,
+        color: img.ColorRgba8(235, 228, 215, 255),
+      ); // 치아
+    }
+    final out = clearBelowTeeth((
+      im.getBytes(order: img.ChannelOrder.rgba),
+      w,
+      h,
+    ));
+    int a(int x, int y) => out[(y * w + x) * 4 + 3];
+    expect(a(20, 90), 0); // 치아 아래 입 안 → 투명
+    expect(a(20, 40), 255); // 치아
+    expect(a(20, 10), 255); // 잇몸
+    expect(a(32, 40), 255); // 치아 사이 어두운 틈 (위가 잇몸으로 막힘) → 그대로
+  });
+
   test('🎨 쉐이드: 치아만 목표 색으로, 잇몸·입 안은 그대로', () {
     // 픽셀 3개: 치아(225,220,205) · 잇몸(210,120,130) · 입 안(20,10,10)
     final rgba = Uint8List.fromList([
@@ -129,7 +163,11 @@ void main() {
     );
     expect(find.text('폭'), findsOneWidget);
     // PC 명령
-    expect(SmileRemote.handle('libPick', '04'), isTrue);
+    await t.runAsync(() async {
+      expect(SmileRemote.handle('libPick', '04'), isTrue);
+      await Future<void>.delayed(const Duration(milliseconds: 2500));
+    });
+    await t.pump();
     expect(SmileRemote.handle('libShade', 'BL1'), isTrue);
     expect(SmileRemote.handle('libWidth', 1.1), isTrue);
     expect(
@@ -140,7 +178,7 @@ void main() {
     expect(SmileRemote.handle('libAi', false), isTrue);
     expect(SmileRemote.handle('모르는명령', 1), isFalse);
     await t.runAsync(
-      () => Future<void>.delayed(const Duration(milliseconds: 800)),
+      () => Future<void>.delayed(const Duration(milliseconds: 3000)),
     );
     await t.pump();
     expect(find.text('쉐이드 강도'), findsOneWidget); // BL1 고르면 강도 막대
