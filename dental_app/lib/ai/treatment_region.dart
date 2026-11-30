@@ -186,3 +186,69 @@ Uint8List restrictToRegion((Uint8List, Uint8List, ui.Rect) a) {
   }
   return img.encodeJpg(out, quality: 93);
 }
+
+/// 🦷 미백만 할 때 (2026.11.30-d): AI 가 치아를 새로 그리면 모양·배열이 바뀜 → **원본 픽셀을 그대로 두고**
+/// AI 결과의 '색·밝기'만 옮김. 원본에서 치아처럼 보이는(밝고 채도 낮은) 픽셀에만, 흐린(저주파) 차이를 더함.
+/// [r](0~1) 이 있으면 그 범위 안에서만
+Uint8List colorOnlyFromAi((Uint8List, Uint8List, ui.Rect?) a) {
+  final (ob, ab, r) = a;
+  final o = img.decodeImage(ob)!;
+  var ai = img.decodeImage(ab)!;
+  final w = o.width, h = o.height;
+  if (ai.width != w || ai.height != h) {
+    ai = img.copyResize(
+      ai,
+      width: w,
+      height: h,
+      interpolation: img.Interpolation.cubic,
+    );
+  }
+  // 흐린 차이 (치아 한 개보다 조금 작은 정도로)
+  final k = math.max(1, (math.max(w, h) / 160).round());
+  final sw = math.max(4, w ~/ k), sh = math.max(4, h ~/ k);
+  img.Image low(img.Image im) => img.copyResize(
+    img.gaussianBlur(
+      img.copyResize(
+        im,
+        width: sw,
+        height: sh,
+        interpolation: img.Interpolation.average,
+      ),
+      radius: 1,
+    ),
+    width: w,
+    height: h,
+    interpolation: img.Interpolation.linear,
+  );
+  final lo = low(o), la = low(ai);
+  final x0 = ((r?.left ?? 0) * w).floor(), x1 = ((r?.right ?? 1) * w).ceil();
+  final y0 = ((r?.top ?? 0) * h).floor(), y1 = ((r?.bottom ?? 1) * h).ceil();
+  final out = o.clone();
+  for (var y = math.max(0, y0); y < math.min(h, y1); y++) {
+    for (var x = math.max(0, x0); x < math.min(w, x1); x++) {
+      final s = o.getPixel(x, y);
+      final l = 0.3 * s.r + 0.59 * s.g + 0.11 * s.b;
+      final mx = math.max(s.r, math.max(s.g, s.b)),
+          mn = math.min(s.r, math.min(s.g, s.b));
+      final sat = mx == 0 ? 0.0 : (mx - mn) / mx;
+      // 치아 같은 정도: 밝고(>75) 채도 낮음(<0.45), 붉은 잇몸·입술 제외
+      final redish = s.r - s.g > 45;
+      final t = redish
+          ? 0.0
+          : ((l - 75) / 40).clamp(0.0, 1.0) *
+                ((0.5 - sat) / 0.15).clamp(0.0, 1.0);
+      if (t <= 0) continue;
+      final p = la.getPixel(x, y), q = lo.getPixel(x, y);
+      // AI 가 그 자리를 어둡게(모양을 바꿔서) 그렸으면 밝아지는 쪽만 반영
+      double d(num pa, num qa) => (pa - qa).clamp(-12, 60).toDouble();
+      out.setPixelRgb(
+        x,
+        y,
+        (s.r + d(p.r, q.r) * t).round().clamp(0, 255),
+        (s.g + d(p.g, q.g) * t).round().clamp(0, 255),
+        (s.b + d(p.b, q.b) * t).round().clamp(0, 255),
+      );
+    }
+  }
+  return img.encodeJpg(out, quality: 93);
+}

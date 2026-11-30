@@ -1790,6 +1790,18 @@ class _SimulatorHomeScreenState extends State<SimulatorHomeScreen> {
           }
         }
       }
+      // 🦷 미백만: AI 결과에서 색·밝기만 가져오고 치아 모양은 원본 그대로 (2026.11.30-d)
+      final aW = after;
+      if (useAi &&
+          aiFail == null &&
+          aW != null &&
+          c.tx.length == 1 &&
+          c.tx.contains('미백')) {
+        if (mounted)
+          setState(() => _convertMsg = '미백: 치아 모양은 원본 그대로, 색만 맞추는 중…');
+        after = await compute(colorOnlyFromAi, (p.baseBytes, aW, null));
+        usedTag = usedTag.isEmpty ? '색만' : '$usedTag · 색만';
+      }
       if (after == null) {
         // 기본 방식 (AI 를 끄거나 AI 가 실패했을 때)
         if (p.isUpload) {

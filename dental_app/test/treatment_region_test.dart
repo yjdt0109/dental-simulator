@@ -73,4 +73,43 @@ void main() {
     expect(out.getPixel(20, 50).r, closeTo(100, 4)); // 소구치 자리 = 원본
     expect(out.getPixel(100, 95).r, closeTo(100, 4)); // 아랫니 자리 = 원본
   });
+
+  test('🦷 미백만: AI 가 치아 모양을 바꿔도 원본 모양 그대로, 색만 밝게', () {
+    // 원본: 어두운 입 안(40,20,20)에 누런 치아 두 개(170,150,110) 사이 틈
+    final o = img.Image(width: 200, height: 100)
+      ..clear(img.ColorRgb8(40, 20, 20));
+    img.fillRect(
+      o,
+      x1: 40,
+      y1: 20,
+      x2: 95,
+      y2: 80,
+      color: img.ColorRgb8(170, 150, 110),
+    );
+    img.fillRect(
+      o,
+      x1: 105,
+      y1: 20,
+      x2: 160,
+      y2: 80,
+      color: img.ColorRgb8(170, 150, 110),
+    );
+    // AI: 하얗게 + 틈을 메우고 치아를 길게(모양 바뀜)
+    final a = img.Image(width: 200, height: 100)
+      ..clear(img.ColorRgb8(40, 20, 20));
+    img.fillRect(
+      a,
+      x1: 40,
+      y1: 20,
+      x2: 160,
+      y2: 95,
+      color: img.ColorRgb8(235, 230, 220),
+    );
+    final out = img.decodeJpg(
+      colorOnlyFromAi((img.encodeJpg(o), img.encodeJpg(a), null)),
+    )!;
+    expect(out.getPixel(70, 50).b, greaterThan(140), reason: '치아는 덜 누렇고 밝게');
+    expect(out.getPixel(100, 50).r, lessThan(70), reason: '치아 사이 틈은 그대로');
+    expect(out.getPixel(70, 90).r, lessThan(70), reason: '길어진 부분 없음');
+  });
 }
