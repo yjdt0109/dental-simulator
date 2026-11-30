@@ -1584,6 +1584,7 @@ function renderLib(thumbsOnly) {
   libSet('libLength', Math.round((v.length || 1) * 100), Math.round((v.length || 1) * 100) + '%');
   libSet('libOpacity', Math.round((v.opacity || 1) * 100), Math.round((v.opacity || 1) * 100) + '%');
   $('#libGums').checked = v.gums !== false;
+  $('#libFit').hidden = !v.fit; $('#libFit').textContent = v.fit || '';
   $('#libClip').checked = !!v.clip; $('#libClip').disabled = !v.lips;
   $('#libAi').checked = !!v.ai;
   $('#libDone').disabled = !!v.busy;

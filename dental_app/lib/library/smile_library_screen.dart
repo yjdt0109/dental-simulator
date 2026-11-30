@@ -176,9 +176,26 @@ class _SmileLibraryScreenState extends State<SmileLibraryScreen> {
       lips,
     ));
     if (!mounted) return;
-    final gums = gr >= 0.10;
+    // 입 모양: 옆으로 길고 위아래가 좁으면(세로/가로 < 0.42) 미소 사진, 크게 벌어지면 개구기 사진
+    final sz = widget.imageSize;
+    var lx0 = 1.0, lx1 = 0.0, ly0 = 1.0, ly1 = 0.0;
+    for (final q in lips) {
+      lx0 = math.min(lx0, q.dx);
+      lx1 = math.max(lx1, q.dx);
+      ly0 = math.min(ly0, q.dy);
+      ly1 = math.max(ly1, q.dy);
+    }
+    final openRatio =
+        (ly1 - ly0) * sz.height / math.max(1, (lx1 - lx0) * sz.width);
+    final smileShape = openRatio < 0.42;
+    // 미소 사진은 잇몸이 아주 많이 보일 때(25%↑, 거미 스마일)만 잇몸 넣기 — 입술 색이 섞여 잘못 세는 것 방지
+    final gums = smileShape ? gr >= 0.25 : gr >= 0.10;
     if (gums != _gums) setState(() => _gums = gums);
-    notes.add(gums ? '잇몸이 보이는 사진 → 잇몸 넣기' : '잇몸이 안 보이는 사진 → 치아만');
+    notes.add(
+      gums
+          ? '잇몸이 보이는 사진 → 잇몸 넣기'
+          : (smileShape ? '미소 사진 → 치아만 (잇몸은 원래대로)' : '잇몸이 안 보이는 사진 → 치아만'),
+    );
     await _recolor();
     // ② 길이: 라이브러리 중절치 끝을 환자 원래 윗니 절단끝(+입 높이 5%)에 맞춤.
     //    못 찾으면 아랫입술 안쪽선보다 입 높이 8% 위까지 (넘으면 줄임) — 아랫입술에 잘리지 않게
@@ -548,6 +565,7 @@ class _SmileLibraryScreenState extends State<SmileLibraryScreen> {
       'opacity': _opacity,
       'ai': _ai,
       'gums': _gums,
+      'fit': _fitNote,
       'clip': _clip,
       'lips': _lips != null,
       'crop': [

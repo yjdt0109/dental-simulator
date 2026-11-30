@@ -516,3 +516,5 @@ table.rank td { padding: 8px; border-top: 1px solid var(--line); }
 .lq-tools .seg button { min-height: 36px; padding: 0 12px; }
 .lq-btns { display: flex; flex-wrap: wrap; gap: 6px; }
 @media (max-width: 900px) { .lq-body { grid-template-columns: 1fr; } .lq-stage { height: 60vh; } }
+
+.lib-fit { padding: 6px 10px; border-radius: 8px; background: var(--blue-soft); color: var(--blue-deep); font-weight: 700; font-size: 12.5px; }
