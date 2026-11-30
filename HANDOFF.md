@@ -4,8 +4,8 @@
 > "HANDOFF.md 읽고 이어서 작업해줘"라고 하면 됩니다. 답변은 항상 한글로.
 
 ## 1. 현재 버전
-- 태블릿 앱(안드로이드 APK, Flutter): **2026.11.27-r** (고정 열쇠 서명, analyze·test 188개·APK 빌드 확인) (`lib/cast/cast_service.dart`의 `appVersion`)
-- 상담 PC 모니터(웹, Netlify에 폴더째 끌어다 놓기): **v3.50** (`monitor-web/`)
+- 태블릿 앱(안드로이드 APK, Flutter): **2026.11.27-s** (고정 열쇠 서명, analyze·test 188개·APK 빌드 확인) (`lib/cast/cast_service.dart`의 `appVersion`)
+- 상담 PC 모니터(웹, Netlify에 폴더째 끌어다 놓기): **v3.51** (`monitor-web/`)
 - 자동 테스트: 188개 모두 통과 (`flutter test`)
 
 ## 2. 구성
@@ -71,7 +71,8 @@
 43. **2026.11.27-p / PC v3.49 (사용자 피드백)**: ① 스마일 라이브러리의 **절단끝 아래 검은 입 안이 환자 아랫니를 가리던 것** → 라이브러리 사진을 불러올 때 `clearBelowTeeth`: 세로줄마다 위에서 치아·잇몸(밝은 곳)을 지나 어두운 곳이 높이의 3% 이상 이어지면 그 아래를 투명(경계 1.2% 부드럽게), 줄마다 찾은 높이는 옆 줄(폭 ±5%)의 가운데값으로 고름(치아 사이 틈 때문에 튀는 줄 방지), 치아 없는 가장자리 줄은 어두운 곳만 투명, 사진 맨 위 검은 띠도 투명 → 환자 원래 아랫니·입 안이 보임. 마스크(AI 범위)에서도 자동으로 빠짐. ② **PC 마우스로 끌기**: 미리보기에서 점을 잡고 끌면 그 점(`libPoint`), 빈 곳을 끌면 전체 이동(`libMove`, 0.06초 모아 보냄), 짧게 누르면 예전처럼 고른 점을 그 자리로
 44. **2026.11.27-q / PC v3.50 (사용자 피드백)**: ① **미소 사진에 스마일 라이브러리를 쓰면 없던 잇몸이 생기던 것** → [잇몸도 넣기] 켜고 끄기(`SmileLibraryScreen.gums`, 원본 1(미소)을 바탕으로 열면 기본 끔). 끄면 `removeGums`(치아다움 낮은 곳 투명 + 흐림·문턱으로 잇몸 위 작은 반사 점 지움)로 만든 '치아만' 사진(`_libNoGum`)을 씀 → 잇몸은 원래 사진 그대로, 마스크도 치아만이라 AI 도 잇몸을 못 만듦. PC 체크 칸 `#libGums`, 명령 `libGums`, libView `gums`. ② **원본 1(미소)이 있는데 정밀 매칭이 '미소 사진(1번)을 올려 주세요'로 막히던 것** → `_ensureSmile`: p.smile 이 비어 있으면 `_slot1Bytes` 로 `setSmile` (정밀 매칭·미소 미리보기 열 때), PC state `smile.has`/`smileRef.has` 와 `smileImg` 도 원본 1 을 미소 사진으로 봄
 45. **🎯 치료 부위 밖은 원본 (2026.11.27-r, PC 변경 없음)**: 사용자 지적 — 상악 6전치만 골랐는데 '단독'(나노바나나) 엔진이 소구치·아랫니까지 바꿈 (치아 고르기 단계를 빼서 🪄 윤곽 보호가 없어짐). → `lib/ai/treatment_region.dart`: ML Kit 얼굴 특징점(눈·코·입꼬리 `findFaceMarks`) + 덴탈 차트 치아로 범위 계산(`regionForTeeth`: 정중선 = 코·입꼬리 가운데, 폭 = 눈동자 사이 × 번호별 비율 1:0.13 2:0.23 3:0.34 4:0.43 5:0.51, 대구치면 제한 안 함, 윗니만이면 코 아래 ~ 입꼬리(교합)+0.1×눈동자사이, 아랫니 고르면 아래로) → `restrictToRegion`(밖은 원본, 경계 폭 6% 부드럽게). `_convert` 에서 AI 성공 · 🪄 선택 없음 · 차트 치아 있을 때만, 결과 이름에 '부위 제한'. 얼굴을 못 찾으면 예전대로. 실제 개구기 사진에서 범위가 맞는지 확인 필요
-46. **상담 PC**: 위 기능 대부분을 마우스로 (SAM, 기준점, 크기 조절, QA, 보관함, 기록, 미소)
+46. **🖐 PC 밀어서 다듬기 (2026.11.27-s / PC v3.51)**: PC 사진 아래 [🖐 밀어서 다듬기](`#lqOpen`, state `rzOk` 일 때) → 명령 `lqReq` → 태블릿이 크기 조절과 같은 대상(`_rzTargetOf`) 사진을 긴 변 4096 jpg 로 `lqImg {n, l, id, at, img}` 에 → PC 창 `#lqOv`: WebGL 그물(96칸) 변형 — 밀기/원래대로 붓, 붓 크기(화면 px)·세기, 되돌리기(Ctrl+Z)·처음으로·전체 보기, 휠 확대, 오른쪽 버튼·스페이스+끌기 이동, [ ] 붓 크기. [완성] → 원본 크기로 다시 그려 `lqDone {n, id, b}` → 태블릿 `_rzAddResult(what: '밀어서 다듬기')`, `lqImg` 지움. 취소 `lqCancel`. Playwright(헤드리스 WebGL)로 확인
+47. **상담 PC**: 위 기능 대부분을 마우스로 (SAM, 기준점, 크기 조절, QA, 보관함, 기록, 미소)
 
 ## 4. 마지막 대화에서 논의 중이던 것 (다음 할 일)
 - ③·② 넣음(2026.11.25-f) → 사용자 실제 테스트 결과 대기. 남은 제안: ④ 일반 라미네이트·크라운에도 원하는 절단선 지정, 경계 자동 검사(차이 크면 재시도)
@@ -97,7 +98,7 @@ flutter pub get
 flutter test
 flutter build apk --release   # build/app/outputs/flutter-apk/app-release.apk
 ```
-- PC 모니터: `monitor-web` 폴더를 Netlify에 그대로 올림 (사용자에게는 `monitor-web-v3.xx.zip` 으로 묶어 전달). 새 버전 만들 때 index.html의 버전(지금 3.50)을 올림
+- PC 모니터: `monitor-web` 폴더를 Netlify에 그대로 올림 (사용자에게는 `monitor-web-v3.xx.zip` 으로 묶어 전달). 새 버전 만들 때 index.html의 버전(지금 3.51)을 올림
 - 버전 올리기: `lib/cast/cast_service.dart`의 `appVersion` + PC `app.js` 안의 "2026.11.26-c 이상" 문구
 
 ## 6. 주요 파일

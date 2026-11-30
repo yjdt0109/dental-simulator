@@ -882,6 +882,7 @@ async function start() {
   onValue(ref(db, base + '/archive'), (s) => { archive = s.val(); renderArchive(); });
   onValue(ref(db, base + '/archiveFull'), (s) => { const v = s.val(); if (v) gotBackup(v); });
   onValue(ref(db, base + '/slotImg'), (s) => { slotImg = s.val() || {}; renderSlots(); });
+  onValue(ref(db, base + '/lqImg'), (s) => { lqGot(s.val()); });
   onValue(ref(db, base + '/libView'), (s) => { libView = s.val(); renderLib(); });
   onValue(ref(db, base + '/libThumbs'), (s) => { libThumbs = s.val() || {}; renderLib(true); });
   onValue(ref(db, base + '/slotGhost'), (s) => { slotGhost = s.val() || {}; if (!$('#camOv').hidden) camGhostApply(); });
@@ -1379,6 +1380,181 @@ for (const k of [1, 2]) {
   });
 }
 
+// 🖐 v3.51 밀어서 다듬기 (PC): 태블릿이 사진(lqImg)을 보내면 WebGL 그물 변형으로 다듬고 [완성] → lqDone
+const LQ_COLS = 96;
+let lq = null; // { n, id, label, img, w, h, rows, pos, home, gl, undo, z, ox, oy }
+$('#lqOpen').addEventListener('click', () => {
+  if (lq) lqFree();
+  openOv('lqOv'); $('#lqWait').hidden = false; $('#lqWait').textContent = '태블릿에서 사진을 받는 중…';
+  lq = { waiting: true };
+  cmd('lqReq');
+});
+function lqFree() { lq = null; }
+function lqClose(send) { if (send) cmd('lqCancel'); closeOv('lqOv'); lqFree(); }
+$('#lqClose').addEventListener('click', () => lqClose(true));
+function lqGot(v) {
+  if (!v || !v.img || !lq || !lq.waiting || $('#lqOv').hidden) return;
+  const im = new Image();
+  im.onload = () => lqStart(v, im);
+  im.src = 'data:image/jpeg;base64,' + v.img;
+}
+function lqStart(v, im) {
+  const w = im.naturalWidth, h = im.naturalHeight;
+  const rows = Math.max(8, Math.round(LQ_COLS * h / w));
+  const n = (LQ_COLS + 1) * (rows + 1);
+  const home = new Float32Array(n * 2);
+  for (let j = 0; j <= rows; j++) for (let i = 0; i <= LQ_COLS; i++) { const k = (j * (LQ_COLS + 1) + i) * 2; home[k] = w * i / LQ_COLS; home[k + 1] = h * j / rows; }
+  lq = { n: v.n, id: v.id, label: v.l || '', img: im, w, h, rows, home, pos: new Float32Array(home), undo: [], z: 1, ox: 0, oy: 0 };
+  $('#lqTitle').textContent = '🖐 밀어서 다듬기' + (lq.label ? ' · ' + lq.label : '');
+  $('#lqWait').hidden = true;
+  lq.gl = lqGl($('#lqCanvas'), im, false);
+  if (!lq.gl) { $('#lqWait').hidden = false; $('#lqWait').textContent = '이 PC 브라우저에서는 그래픽 가속(WebGL)을 쓸 수 없어요'; return; }
+  lqFit(); lqDraw();
+}
+function lqIndices(rows) {
+  const idx = new Uint16Array(LQ_COLS * rows * 6); let n = 0;
+  for (let j = 0; j < rows; j++) for (let i = 0; i < LQ_COLS; i++) {
+    const a = j * (LQ_COLS + 1) + i, b = a + 1, c = a + LQ_COLS + 1, d = c + 1;
+    idx[n++] = a; idx[n++] = b; idx[n++] = c; idx[n++] = b; idx[n++] = d; idx[n++] = c;
+  }
+  return idx;
+}
+// WebGL: 위치(사진 픽셀) → 화면, 텍스처 = 원래 자리
+function lqGl(cv, im, keep) {
+  const gl = cv.getContext('webgl', { preserveDrawingBuffer: !!keep, premultipliedAlpha: false });
+  if (!gl) return null;
+  const vs = `attribute vec2 p; attribute vec2 t; uniform vec2 sz; uniform vec3 v; varying vec2 uv;
+    void main(){ vec2 s = p * v.x + v.yz; gl_Position = vec4(s.x / sz.x * 2.0 - 1.0, 1.0 - s.y / sz.y * 2.0, 0, 1); uv = t; }`;
+  const fs = `precision mediump float; uniform sampler2D tx; varying vec2 uv; void main(){ gl_FragColor = texture2D(tx, uv); }`;
+  const sh = (type, src) => { const o = gl.createShader(type); gl.shaderSource(o, src); gl.compileShader(o); return o; };
+  const pr = gl.createProgram(); gl.attachShader(pr, sh(gl.VERTEX_SHADER, vs)); gl.attachShader(pr, sh(gl.FRAGMENT_SHADER, fs)); gl.linkProgram(pr);
+  if (!gl.getProgramParameter(pr, gl.LINK_STATUS)) return null;
+  gl.useProgram(pr);
+  const tex = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, tex);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, im);
+  for (const [k, val] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, val);
+  const pb = gl.createBuffer(), tb = gl.createBuffer(), ib = gl.createBuffer();
+  return { gl, pr, pb, tb, ib, loc: { p: gl.getAttribLocation(pr, 'p'), t: gl.getAttribLocation(pr, 't'), sz: gl.getUniformLocation(pr, 'sz'), v: gl.getUniformLocation(pr, 'v') } };
+}
+function lqRender(g, w, h, view, cw, ch) {
+  const { gl, loc } = g;
+  gl.viewport(0, 0, cw, ch); gl.clearColor(0.05, 0.09, 0.13, 1); gl.clear(gl.COLOR_BUFFER_BIT);
+  const tx = new Float32Array(lq.home.length);
+  for (let k = 0; k < tx.length; k += 2) { tx[k] = lq.home[k] / w; tx[k + 1] = lq.home[k + 1] / h; }
+  gl.bindBuffer(gl.ARRAY_BUFFER, g.pb); gl.bufferData(gl.ARRAY_BUFFER, lq.pos, gl.DYNAMIC_DRAW);
+  gl.enableVertexAttribArray(loc.p); gl.vertexAttribPointer(loc.p, 2, gl.FLOAT, false, 0, 0);
+  gl.bindBuffer(gl.ARRAY_BUFFER, g.tb); gl.bufferData(gl.ARRAY_BUFFER, tx, gl.STATIC_DRAW);
+  gl.enableVertexAttribArray(loc.t); gl.vertexAttribPointer(loc.t, 2, gl.FLOAT, false, 0, 0);
+  const idx = lqIndices(lq.rows);
+  gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, g.ib); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, idx, gl.STATIC_DRAW);
+  gl.uniform2f(loc.sz, cw, ch); gl.uniform3f(loc.v, view.z, view.ox, view.oy);
+  gl.drawElements(gl.TRIANGLES, idx.length, gl.UNSIGNED_SHORT, 0);
+}
+let lqRaf = 0;
+function lqDraw() {
+  if (!lq || !lq.gl || lqRaf) return;
+  lqRaf = requestAnimationFrame(() => {
+    lqRaf = 0;
+    const cv = $('#lqCanvas'), r = cv.getBoundingClientRect(), dpr = window.devicePixelRatio || 1;
+    const cw = Math.max(1, Math.round(r.width * dpr)), ch = Math.max(1, Math.round(r.height * dpr));
+    if (cv.width !== cw || cv.height !== ch) { cv.width = cw; cv.height = ch; }
+    lqRender(lq.gl, lq.w, lq.h, { z: lq.z * dpr, ox: lq.ox * dpr, oy: lq.oy * dpr }, cw, ch);
+  });
+}
+function lqFit() {
+  const r = $('#lqStage').getBoundingClientRect();
+  lq.z = Math.min(r.width / lq.w, r.height / lq.h);
+  lq.ox = (r.width - lq.w * lq.z) / 2; lq.oy = (r.height - lq.h * lq.z) / 2;
+}
+$('#lqFit').addEventListener('click', () => { if (lq && lq.w) { lqFit(); lqDraw(); } });
+function lqToImg(e) { const r = $('#lqStage').getBoundingClientRect(); return [(e.clientX - r.left - lq.ox) / lq.z, (e.clientY - r.top - lq.oy) / lq.z]; }
+function lqPush(x, y, dx, dy, rad, str) {
+  const r2 = rad * rad, C = LQ_COLS + 1, rows = lq.rows, pos = lq.pos;
+  for (let j = 0; j <= rows; j++) for (let i = 0; i <= LQ_COLS; i++) {
+    const k = (j * C + i) * 2, ex = pos[k] - x, ey = pos[k + 1] - y, q = ex * ex + ey * ey;
+    if (q >= r2) continue;
+    const t = 1 - q / r2, w = t * t * str;
+    if (i !== 0 && i !== LQ_COLS) pos[k] += dx * w;
+    if (j !== 0 && j !== rows) pos[k + 1] += dy * w;
+  }
+}
+function lqRestore(x, y, rad) {
+  const r2 = rad * rad, C = LQ_COLS + 1, pos = lq.pos, home = lq.home;
+  for (let k = 0; k < pos.length; k += 2) {
+    const ex = pos[k] - x, ey = pos[k + 1] - y, q = ex * ex + ey * ey;
+    if (q >= r2) continue;
+    const t = 1 - q / r2, w = t * t * 0.25;
+    pos[k] += (home[k] - pos[k]) * w; pos[k + 1] += (home[k + 1] - pos[k + 1]) * w;
+  }
+}
+let lqMode = 'push', lqDrag = null, lqSpace = false;
+$('#lqMode').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-m]'); if (!b) return;
+  lqMode = b.dataset.m;
+  for (const x of $('#lqMode').querySelectorAll('[data-m]')) x.setAttribute('aria-pressed', String(x === b));
+});
+function lqSliders() { $('#lqSizeV').textContent = $('#lqSize').value + 'px'; $('#lqStrV').textContent = $('#lqStr').value + '%'; }
+$('#lqSize').addEventListener('input', lqSliders); $('#lqStr').addEventListener('input', lqSliders); lqSliders();
+function lqBrushAt(e) {
+  const r = $('#lqStage').getBoundingClientRect(), b = $('#lqBrush'), d = Number($('#lqSize').value);
+  b.style.left = (e.clientX - r.left) + 'px'; b.style.top = (e.clientY - r.top) + 'px'; b.style.width = b.style.height = (d * 2) + 'px';
+}
+const lqSt = $('#lqStage');
+lqSt.addEventListener('contextmenu', (e) => e.preventDefault());
+lqSt.addEventListener('pointerdown', (e) => {
+  if (!lq || !lq.w) return;
+  lqSt.setPointerCapture(e.pointerId);
+  if (e.button === 2 || e.button === 1 || lqSpace) { lqDrag = { pan: true, x: e.clientX, y: e.clientY }; return; }
+  if (e.button !== 0) return;
+  lq.undo.push(new Float32Array(lq.pos)); if (lq.undo.length > 40) lq.undo.shift();
+  lqDrag = { last: lqToImg(e) };
+});
+lqSt.addEventListener('pointermove', (e) => {
+  lqBrushAt(e);
+  const d = lqDrag; if (!d || !lq || !lq.w) return;
+  if (d.pan) { lq.ox += e.clientX - d.x; lq.oy += e.clientY - d.y; d.x = e.clientX; d.y = e.clientY; lqDraw(); return; }
+  const [x, y] = lqToImg(e), rad = Number($('#lqSize').value) / lq.z;
+  if (lqMode === 'push') lqPush(d.last[0], d.last[1], x - d.last[0], y - d.last[1], rad, Number($('#lqStr').value) / 100);
+  else lqRestore(x, y, rad);
+  d.last = [x, y]; lqDraw();
+});
+lqSt.addEventListener('pointerup', () => { lqDrag = null; });
+lqSt.addEventListener('pointerleave', () => { $('#lqBrush').style.width = '0px'; });
+lqSt.addEventListener('wheel', (e) => {
+  if (!lq || !lq.w) return; e.preventDefault();
+  const r = lqSt.getBoundingClientRect(), mx = e.clientX - r.left, my = e.clientY - r.top;
+  const ix = (mx - lq.ox) / lq.z, iy = (my - lq.oy) / lq.z;
+  lq.z = Math.min(20, Math.max(0.05, lq.z * (e.deltaY < 0 ? 1.15 : 1 / 1.15)));
+  lq.ox = mx - ix * lq.z; lq.oy = my - iy * lq.z; lqDraw();
+}, { passive: false });
+window.addEventListener('keydown', (e) => {
+  if ($('#lqOv').hidden) return;
+  if (e.code === 'Space') { lqSpace = true; e.preventDefault(); }
+  if (e.key === '[') { $('#lqSize').value = Math.max(15, Number($('#lqSize').value) - 10); lqSliders(); }
+  if (e.key === ']') { $('#lqSize').value = Math.min(200, Number($('#lqSize').value) + 10); lqSliders(); }
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); $('#lqUndo').click(); }
+});
+window.addEventListener('keyup', (e) => { if (e.code === 'Space') lqSpace = false; });
+window.addEventListener('resize', () => { if (lq && lq.w && !$('#lqOv').hidden) lqDraw(); });
+$('#lqUndo').addEventListener('click', () => { if (lq && lq.undo && lq.undo.length) { lq.pos = lq.undo.pop(); lqDraw(); } });
+$('#lqReset').addEventListener('click', () => { if (lq && lq.w) { lq.undo.push(new Float32Array(lq.pos)); lq.pos = new Float32Array(lq.home); lqDraw(); } });
+$('#lqDone').addEventListener('click', () => {
+  if (!lq || !lq.w) return;
+  let changed = false;
+  for (let k = 0; k < lq.pos.length; k++) if (Math.abs(lq.pos[k] - lq.home[k]) > 0.3) { changed = true; break; }
+  if (!changed) { lqClose(true); return; }
+  // 원본 크기로 그려서 내보냄
+  const cv = document.createElement('canvas'); cv.width = lq.w; cv.height = lq.h;
+  const g = lqGl(cv, lq.img, true);
+  if (!g) return;
+  lqRender(g, lq.w, lq.h, { z: 1, ox: 0, oy: 0 }, lq.w, lq.h);
+  const b = cv.toDataURL('image/jpeg', 0.92).split(',')[1];
+  cmd('lqDone', { n: lq.n, id: lq.id, b });
+  showNotice({ m: '🖐 다듬은 사진을 태블릿으로 보냈어요', at: Date.now() });
+  lqClose(false);
+});
+window.__lq = () => lq; // 시험용
+
 // 😁 v3.48 스마일 라이브러리 (태블릿 2026.11.27-o 이상): 태블릿 화면을 열고 PC 에서 조작, 미리보기는 태블릿이 보냄
 let libView = null, libThumbs = {}, libGridKey = '';
 function renderLibBtn() {
@@ -1728,6 +1904,8 @@ function renderRz(view) {
   const canOpen = !!state && state.useAi && rzOk && !locked() && !rz && Number(state.v) >= 6 && state.samOn !== undefined;
   if (state && state.rzOf) $('#rzOpen').title = `🦷 [${state.rzOf}] 사진의 치아를 클릭해 키우거나 줄여요 (왼쪽 목록에서 다른 사진을 누르면 그 사진으로)`;
   $('#rzOpen').hidden = !canOpen;
+  $('#lqOpen').hidden = !(state && rzOk && !locked() && !rz);
+  if (state && state.rzOf) $('#lqOpen').title = `🖐 [${state.rzOf}] 사진을 마우스로 밀어서 다듬어요 (왼쪽 목록에서 다른 사진을 누르면 그 사진으로)`;
   $('#rzPanel').hidden = !rz;
   if (!rz) return;
   if (!rzPreview && images && images.after && !$('#rzImg').src) $('#rzImg').src = 'data:image/jpeg;base64,' + images.after;

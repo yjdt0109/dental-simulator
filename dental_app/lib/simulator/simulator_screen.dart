@@ -1561,6 +1561,36 @@ class _SimulatorHomeScreenState extends State<SimulatorHomeScreen> {
           setState(() => _rz!.removeTooth(_rz!.sel));
           _rzPreview();
         }
+      case 'lqReq': // 🖐 PC 밀어서 다듬기: 다듬을 사진을 고해상도로 PC 에 (2026.11.27-s)
+        final n = _rzTargetOf(p);
+        if (n != null) {
+          final bytes = p.bytesOf(n);
+          final label = _label(p, n);
+          () async {
+            CastService.instance.put('lqImg', {
+              'n': n,
+              'l': label,
+              'id': p.id,
+              'at':
+                  DateTime.now().millisecondsSinceEpoch, // 같은 사진이어도 PC 가 다시 받게
+              'img': await jpegBase64(bytes, maxSide: 4096, quality: 92),
+            });
+          }();
+        }
+      case 'lqDone': // PC 에서 다듬은 사진 {n, id, b}
+        if (v is Map && v['b'] is String && v['n'] is int && v['id'] == p.id) {
+          try {
+            final out = base64Decode(v['b'] as String);
+            final n = v['n'] as int;
+            setState(() => _rzAddResult(p, n, out, what: '밀어서 다듬기'));
+            _toast(
+              '🖐 PC 에서 밀어서 다듬은 사진을 ${n > 0 ? _label(p, p.results.length) : '왼쪽 목록'}에 추가했습니다',
+            );
+          } catch (_) {}
+        }
+        CastService.instance.put('lqImg', null);
+      case 'lqCancel':
+        CastService.instance.put('lqImg', null);
       case 'rzApply':
         _rzApply(p);
       case 'rzCancel':
