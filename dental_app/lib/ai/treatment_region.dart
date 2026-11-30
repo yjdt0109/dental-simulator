@@ -1,0 +1,188 @@
+import 'dart:io';
+import 'dart:math' as math;
+import 'dart:typed_data';
+import 'dart:ui' as ui;
+
+import 'package:flutter/foundation.dart';
+import 'package:google_mlkit_face_detection/google_mlkit_face_detection.dart';
+import 'package:image/image.dart' as img;
+
+// -----------------------------------------------------------------------------
+// 🎯 치료 부위 밖은 원본으로 (2026.11.27-r)
+//   나노바나나 '단독'처럼 사진 전체를 바꾸는 엔진은 "상악 6전치만" 이라고 해도 소구치·아랫니까지 바꿈.
+//   → 덴탈 차트에서 고른 치아 범위를 얼굴 인식(눈·코·입꼬리)으로 계산해 그 밖은 원본 픽셀로 되돌림.
+//   (🪄 로 치아를 직접 고른 경우는 그 윤곽으로 이미 보호되므로 쓰지 않음)
+// -----------------------------------------------------------------------------
+
+/// 얼굴 위치 (0~1)
+class FaceMarks {
+  const FaceMarks({
+    required this.eyeL,
+    required this.eyeR,
+    required this.nose,
+    required this.mouthL,
+    required this.mouthR,
+    this.mouthB,
+  });
+  final ui.Offset eyeL, eyeR, nose, mouthL, mouthR;
+  final ui.Offset? mouthB;
+}
+
+/// 정중선에서 그 번호 치아(1 중절치 … 8)의 바깥 끝까지, 눈동자 사이 거리 대비 (정면 사진 평균, 여유 포함)
+const _halfByTooth = {
+  1: 0.13,
+  2: 0.23,
+  3: 0.34,
+  4: 0.43,
+  5: 0.51,
+}; // 대구치(6~)는 제한 안 함
+
+/// 고른 치아 → 바꿔도 되는 범위 (0~1). 범위를 정할 수 없으면 null (= 제한 안 함)
+ui.Rect? regionForTeeth(FaceMarks f, Set<int> teeth, {double aspect = 1}) {
+  if (teeth.isEmpty) return null;
+  final upper = teeth.where((t) => t ~/ 10 == 1 || t ~/ 10 == 2).toList();
+  final lower = teeth.where((t) => t ~/ 10 == 3 || t ~/ 10 == 4).toList();
+  final maxN = teeth.map((t) => t % 10).reduce(math.max);
+  final half = _halfByTooth[maxN];
+  if (half == null) return null; // 대구치까지면 제한 안 함
+  // 눈동자 사이 거리 (가로 비율 기준), aspect = 사진 가로/세로
+  final ipdX = (f.eyeR - f.eyeL).distance;
+  final ipdY = ipdX * aspect; // 세로 비율로 바꾼 같은 길이
+  final mid = (f.mouthL.dx + f.mouthR.dx) / 2 * 0.5 + f.nose.dx * 0.5;
+  final occ = (f.mouthL.dy + f.mouthR.dy) / 2; // 입꼬리 높이 ≈ 교합평면
+  final top = upper.isNotEmpty ? f.nose.dy + 0.12 * ipdY : occ - 0.05 * ipdY;
+  final bottom = lower.isNotEmpty
+      ? math.max(occ + 0.45 * ipdY, (f.mouthB?.dy ?? 0) + 0.1 * ipdY)
+      : occ + 0.10 * ipdY; // 윗니 절단끝이 입꼬리보다 조금 아래까지 오므로 여유
+  return ui.Rect.fromLTRB(
+    (mid - half * ipdX).clamp(0.0, 1.0),
+    top.clamp(0.0, 1.0),
+    (mid + half * ipdX).clamp(0.0, 1.0),
+    bottom.clamp(0.0, 1.0),
+  );
+}
+
+/// 테스트용: 얼굴 위치를 바로 넣기
+FaceMarks? Function()? debugFaceMarks;
+
+/// 사진에서 얼굴 위치 찾기 (안드로이드 ML Kit). 못 찾으면 null
+Future<FaceMarks?> findFaceMarks(Uint8List bytes) async {
+  if (debugFaceMarks != null) return debugFaceMarks!();
+  if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return null;
+  File? tmp;
+  final det = FaceDetector(
+    options: FaceDetectorOptions(
+      enableLandmarks: true,
+      performanceMode: FaceDetectorMode.accurate,
+      minFaceSize: 0.1,
+    ),
+  );
+  try {
+    final codec = await ui.instantiateImageCodec(bytes);
+    final fr = await codec.getNextFrame();
+    final w = fr.image.width, h = fr.image.height;
+    final raw = await fr.image.toByteData(format: ui.ImageByteFormat.rawRgba);
+    fr.image.dispose();
+    final jpg = await compute(
+      (a) => img.encodeJpg(
+        img.Image.fromBytes(
+          width: a.$1,
+          height: a.$2,
+          bytes: a.$3.buffer,
+          numChannels: 4,
+        ),
+        quality: 90,
+      ),
+      (w, h, raw!),
+    );
+    tmp = File(
+      '${Directory.systemTemp.path}/region_${DateTime.now().microsecondsSinceEpoch}.jpg',
+    );
+    await tmp.writeAsBytes(jpg, flush: true);
+    final faces = await det.processImage(InputImage.fromFilePath(tmp.path));
+    if (faces.isEmpty) return null;
+    final f = faces.reduce(
+      (a, b) => a.boundingBox.width >= b.boundingBox.width ? a : b,
+    );
+    ui.Offset? p(FaceLandmarkType t) {
+      final q = f.landmarks[t]?.position;
+      return q == null ? null : ui.Offset(q.x / w, q.y / h);
+    }
+
+    final eL = p(FaceLandmarkType.leftEye), eR = p(FaceLandmarkType.rightEye);
+    final n = p(FaceLandmarkType.noseBase);
+    final mL = p(FaceLandmarkType.leftMouth),
+        mR = p(FaceLandmarkType.rightMouth);
+    if (eL == null || eR == null || n == null || mL == null || mR == null)
+      return null;
+    return FaceMarks(
+      eyeL: eL.dx <= eR.dx ? eL : eR,
+      eyeR: eL.dx <= eR.dx ? eR : eL,
+      nose: n,
+      mouthL: mL.dx <= mR.dx ? mL : mR,
+      mouthR: mL.dx <= mR.dx ? mR : mL,
+      mouthB: p(FaceLandmarkType.bottomMouth),
+    );
+  } catch (e) {
+    debugPrint('face marks: $e');
+    return null;
+  } finally {
+    try {
+      await det.close();
+    } catch (_) {}
+    try {
+      await tmp?.delete();
+    } catch (_) {}
+  }
+}
+
+/// [r](0~1) 밖은 원본 [orig], 안은 AI [ai] (가장자리 부드럽게). 크기가 다르면 AI 를 원본 크기로
+Uint8List restrictToRegion((Uint8List, Uint8List, ui.Rect) a) {
+  final (ob, ab, r) = a;
+  final o = img.decodeImage(ob)!;
+  var ai = img.decodeImage(ab)!;
+  if (ai.width != o.width || ai.height != o.height) {
+    ai = img.copyResize(
+      ai,
+      width: o.width,
+      height: o.height,
+      interpolation: img.Interpolation.cubic,
+    );
+  }
+  final w = o.width, h = o.height;
+  final x0 = r.left * w, x1 = r.right * w, y0 = r.top * h, y1 = r.bottom * h;
+  final fe = math.max(4.0, (x1 - x0) * 0.06); // 경계 부드럽게
+  double ramp(double v, double a0, double a1) {
+    if (v <= a0 - fe || v >= a1 + fe) return 0;
+    if (v < a0 + fe) return ((v - (a0 - fe)) / (2 * fe)).clamp(0.0, 1.0);
+    if (v > a1 - fe) return (((a1 + fe) - v) / (2 * fe)).clamp(0.0, 1.0);
+    return 1;
+  }
+
+  final out = o.clone();
+  for (
+    var y = math.max(0, (y0 - fe).floor());
+    y < math.min(h, (y1 + fe).ceil());
+    y++
+  ) {
+    final ty = ramp(y.toDouble(), y0, y1);
+    if (ty <= 0) continue;
+    for (
+      var x = math.max(0, (x0 - fe).floor());
+      x < math.min(w, (x1 + fe).ceil());
+      x++
+    ) {
+      final t = ty * ramp(x.toDouble(), x0, x1);
+      if (t <= 0) continue;
+      final s = o.getPixel(x, y), q = ai.getPixel(x, y);
+      out.setPixelRgb(
+        x,
+        y,
+        (s.r * (1 - t) + q.r * t).round(),
+        (s.g * (1 - t) + q.g * t).round(),
+        (s.b * (1 - t) + q.b * t).round(),
+      );
+    }
+  }
+  return img.encodeJpg(out, quality: 93);
+}

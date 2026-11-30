@@ -39,6 +39,7 @@ import '../records/record_photo_picker.dart';
 import '../ai/smile.dart' show makeSmile;
 import '../ai/smile_match.dart';
 import '../ai/final_smile.dart';
+import '../ai/treatment_region.dart';
 import '../capture/guided_camera.dart';
 import '../library/library_screen.dart';
 import '../library/liquify_screen.dart';
@@ -1734,6 +1735,30 @@ class _SimulatorHomeScreenState extends State<SimulatorHomeScreen> {
         aiFail = g.fail;
         aiNotice = g.notice;
         usedTag = g.tag;
+      }
+      // 🎯 치료 부위 밖은 원본으로 (🪄 치아 선택이 없을 때: '단독' 엔진이 소구치·아랫니까지 바꾸는 것 방지)
+      final aOut = after;
+      if (useAi &&
+          aiFail == null &&
+          aOut != null &&
+          !p.hasSam &&
+          c.teeth.isNotEmpty) {
+        if (mounted) setState(() => _convertMsg = '치료 부위 밖은 원본으로 되돌리는 중…');
+        final marks = await findFaceMarks(p.baseBytes);
+        if (marks != null) {
+          final im = await decodeImageFromList(p.baseBytes);
+          final aspect = im.width / im.height;
+          im.dispose();
+          final region = regionForTeeth(marks, c.teeth, aspect: aspect);
+          if (region != null) {
+            after = await compute(restrictToRegion, (
+              p.baseBytes,
+              aOut,
+              region,
+            ));
+            usedTag = usedTag.isEmpty ? '부위 제한' : '$usedTag · 부위 제한';
+          }
+        }
       }
       if (after == null) {
         // 기본 방식 (AI 를 끄거나 AI 가 실패했을 때)
